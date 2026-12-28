@@ -123,7 +123,9 @@ const TOPICS: Record<string, string> = {
 const assistantTools = [{
   functionDeclarations: [{
     name: 'look_up',
-    behavior: 'NON_BLOCKING',
+    // It waits for the answer before it speaks. With NON_BLOCKING it said "ek second"
+    // and then often never looked anything up.
+    behavior: 'BLOCKING',
     description: `Reads live data from her app. It changes nothing. Topics:\n${Object.entries(TOPICS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}`,
     parameters: {
       type: 'OBJECT',
@@ -155,6 +157,8 @@ export const setup = {
 /** The assistant on Home, which answers from the app's real data. */
 export const assistantSetup = {
   ...setup,
+  // BLOCKING look-ups only work at MINIMAL; higher levels refuse them.
+  generationConfig: { responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'MINIMAL' } },
   systemInstruction: { parts: [{ text: ASSISTANT }] },
   tools: assistantTools,
 };

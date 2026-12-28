@@ -20,7 +20,9 @@ describe('the assistant', () => {
   const tool = assistantSetup.tools[0]!.functionDeclarations[0]!;
   it('is told about exactly the topics the app can answer', () => {
     expect([...tool.parameters.properties.topic.enum].sort()).toEqual(Object.keys(LOOKUPS).sort());
-    expect(tool.behavior).toBe('NON_BLOCKING');
+    // These two go together: it must wait for the answer, which only MINIMAL allows.
+    expect(tool.behavior).toBe('BLOCKING');
+    expect(assistantSetup.generationConfig.thinkingConfig.thinkingLevel).toBe('MINIMAL');
   });
   it('can only read', () => {
     expect(code).not.toMatch(/\.(insert|update|upsert|delete)\(/);
