@@ -1,3 +1,4 @@
+import { isCurrent as cardCurrent, membershipsBoard } from '../memberships/data';
 import { isCurrent, isOpen, offersBoard } from '../offers/data';
 import { addDays, daysUntilBirthday, todayIST, weekdayOf } from '../../lib/dates';
 import { isScheduledOn } from '../../lib/schedule';
@@ -385,9 +386,24 @@ async function offers({ name }: Asked) {
   };
 }
 
+/** Kinds of membership card, and who holds one. */
+async function memberships({ name, today }: Asked) {
+  const cards = await membershipsBoard();
+  const digits = name.replace(/\D/g, '');
+  const members = cards.flatMap((c) => c.members.filter((m) => cardCurrent(m)
+    && (!name || sameName(name, m.name) || m.card_no.toLowerCase() === name.toLowerCase() || (digits.length >= 4 && m.phone?.includes(digits)) || c.name.toLowerCase().includes(name.toLowerCase())))
+    .map((m) => ({ client: m.name, card: c.name, card_no: m.card_no, status: m.state, starts: m.starts_on, valid_till: m.ends_on, discount_percent: m.discount_percent, benefits: m.benefits })));
+  const soon = addDays(today, 30);
+  return {
+    cards: cards.filter((c) => c.active).map((c) => ({ card: c.name, price: c.price, valid_days: c.valid_days, discount_percent: c.discount_percent, benefits: c.benefits, members_now: c.members.filter((m) => m.state === 'active').length })),
+    ending_in_30_days: members.filter((m) => m.status === 'active' && m.valid_till && m.valid_till <= soon).map((m) => ({ client: m.client, valid_till: m.valid_till })),
+    ...listed(members, 'members'),
+  };
+}
+
 export const LOOKUPS = {
   today, bookings, sales, bills, staff, clients, call_back: callBack, udhaar, day_closing: dayClosing,
-  students, fees, classes, prices, studio, changes, offers,
+  students, fees, classes, prices, studio, changes, offers, memberships,
 } satisfies Record<string, (a: Asked) => Promise<Row>>;
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);

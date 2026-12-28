@@ -67,7 +67,7 @@ export function iconFor(name: string): ServiceIconName {
   if (n.includes('bleach')) return 'cleanser';
   if (n.includes('pedi')) return 'foot';
   if (n.includes('pre-bridal')) return 'calendarHeart';
-  if (n.includes('package')) return 'gift';
+  if (n.includes('package') || n.includes('offer')) return 'gift';
   if (n.includes('bridal')) return 'crown';
   if (n.includes('engagement')) return 'ring';
   if (/party|makeup/.test(n)) return 'lipstick';

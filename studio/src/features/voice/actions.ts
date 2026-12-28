@@ -1,5 +1,5 @@
 import type { TFn, TKey } from '../../i18n/i18n';
-import { addMonthsFractional, formatDate, formatTime, todayIST, weekdayName, weekdayOf, type ISODate, type Lang } from '../../lib/dates';
+import { addDays, addMonthsFractional, formatDate, formatTime, todayIST, weekdayName, weekdayOf, type ISODate, type Lang } from '../../lib/dates';
 import { discountFrom, formatINR, makePlan, sum } from '../../lib/money';
 import { defaultDays, isScheduledOn, slotLoad, type Scheduled } from '../../lib/schedule';
 import { must, supabase } from '../../lib/supabase';
@@ -10,6 +10,7 @@ import { birthdayMessage, bookingMessage, reviewMessage } from '../clients/data'
 import { saveBackup } from '../settings/backup';
 import { manage } from '../settings/team';
 import { isCurrent, isOpen, offersBoard, type Offer, type OfferPay } from '../offers/data';
+import { membershipsBoard } from '../memberships/data';
 import { needsPrice, priceLabel } from '../salon/data';
 import { dueMessage, type DueClient, type DueService } from '../salon/due';
 import { reminderMessage } from '../students/messages';
@@ -995,7 +996,7 @@ async function offerAction(a: Row, c: Ctx): Promise<Plan> {
   const board = await offersBoard();
   const offerFrom = (rows: Offer[], none = 'No offer is running now.') => (rows.length === 1 && !str(a.offer) ? rows[0]!
     : pick(named(str(a.offer), rows, (o) => [o.name]), (o) => o.name, rows.length ? `Ask her which offer: ${rows.map((o) => o.name).join('; ')}.` : none));
-  const BILL = 'This only keeps note of the money. A normal bill still has to be made for it.';
+  const BILL = 'This only keeps note of the money. A bill still has to be made for it, with "Offer payment" as the service.';
 
   if (what === 'new' || what === 'change') {
     const old = what === 'change' ? offerFrom(board.filter(isOpen)) : null;
@@ -1098,6 +1099,80 @@ async function offerAction(a: Row, c: Ctx): Promise<Plan> {
   };
 }
 
+async function membership(a: Row, c: Ctx): Promise<Plan> {
+  const what = oneOf(a.do, ['new_card', 'change_card', 'stop_card', 'bring_back_card', 'give', 'renew', 'cancel'], 'What should be done?');
+  const save = async (fn: string, args: Row) => { must(await supabase.rpc(fn, args)); return { saved: true }; };
+  const board = await membershipsBoard();
+  const cardFrom = (rows: typeof board, said = str(a.card)) => (rows.length === 1 && !said ? rows[0]!
+    : pick(named(said, rows, (x) => [x.name]), (x) => x.name, rows.length ? `Ask her which card: ${rows.map((x) => x.name).join('; ')}.` : 'There is no such kind of card yet. She can make one first.'));
+  const gives = (x: { valid_days: number | null; discount_percent: number | null; benefits: string | null }) => [
+    x.valid_days ? c.t('card_days_n', { n: x.valid_days }) : c.t('card_no_end'), ...(x.discount_percent ? [c.t('card_off', { n: x.discount_percent })] : []), ...(x.benefits ? [x.benefits] : [])];
+
+  if (what === 'new_card' || what === 'change_card') {
+    const old = what === 'change_card' ? cardFrom(board) : null;
+    const name = old ? str(a.new_name) || old.name : need(str(a.card), 'Ask her the name of the card.');
+    if (board.some((x) => x.id !== old?.id && x.active && plainWords(x.name).join(' ') === plainWords(name).join(' '))) throw new Ask('There is already a card with that name.');
+    const price = need(whole(a.price, 'The price') ?? old?.price, 'Ask her the price of the card.');
+    const days = a.never_ends === true ? null : whole(a.valid_days, 'The days') ?? old?.valid_days ?? null;
+    if (!old && days === null && a.never_ends !== true) throw new Ask('Ask her how long the card is valid, such as one year (365 days), or whether it never ends.');
+    if (days !== null && (days < 1 || days > 3650)) throw new Ask('The days must be 1 to 3650.');
+    const off = given(a.discount_percent) ? whole(a.discount_percent, 'The discount') || null : old?.discount_percent ?? null;
+    if (off !== null && off > 100) throw new Ask('The discount must be 1 to 100 percent.');
+    const benefits = given(a.benefits) ? str(a.benefits) : old?.benefits ?? null;
+    if (benefits && benefits.length > 1000) throw new Ask('The benefits are too long. Make them shorter.');
+    if (!off && !benefits) throw new Ask('Ask her what the card gives: a discount on every visit, or something else.');
+    return {
+      title: old ? 'do_card_change' : 'do_card_new', lines: [name, formatINR(price), ...gives({ valid_days: days, discount_percent: off, benefits })],
+      careful: old?.members.some((m) => m.state === 'active') ? ['Clients who already have this card keep what they took it for. The change is for new cards.'] : undefined,
+      run: () => save('save_card_type', { p: { id: old?.id ?? null, name, price, valid_days: days, discount_percent: off, benefits } }),
+    };
+  }
+  if (what === 'stop_card' || what === 'bring_back_card') {
+    const stop = what === 'stop_card';
+    const { members: _, ...x } = cardFrom(board.filter((y) => y.active === stop));
+    return {
+      title: 'do_card_change', lines: [x.name, c.t(stop ? 'card_stopped' : 'card_giving')], yes: stop ? ['band', 'बंद'] : undefined,
+      careful: stop ? ['It will not be given to new clients. Those who have it can still use it.'] : undefined,
+      run: () => save('save_card_type', { p: { ...x, active: !stop } }),
+    };
+  }
+  const giving = board.filter((x) => x.active);
+  if (what === 'give') {
+    const x = cardFrom(giving);
+    const who = await clientFrom(a);
+    const name = need(who.name, 'Ask her for the client\'s name.');
+    const phone = need(who.phone, `Ask her for ${name}'s phone number.`);
+    if (board.some((y) => y.members.some((m) => m.phone === phone && (m.state === 'active' || m.state === 'upcoming')))) throw new Ask(`${name} already has a card. Ask her whether to renew it.`);
+    const price = whole(a.price, 'The price') ?? x.price;
+    const no = str(a.card_no) || null;
+    return {
+      title: 'do_card_give', lines: [`${name} · ${formatPhone(phone)}`, x.name, ...(no ? [no] : []), formatINR(price), ...gives(x)], careful: price ? ['A bill still has to be made for the money, with "Membership card" as the service.'] : undefined,
+      run: () => save('give_membership', { p_type: x.id, p_phone: phone, p_name: name, p_price: price, p_card_no: no }),
+    };
+  }
+  const phone = phoneOf(a.phone);
+  const said = need(str(a.client) || str(a.card_no) || str(a.phone), 'Ask her which client.');
+  const rows = board.flatMap((x) => x.members.filter((m) => !m.renewed && m.state !== 'cancelled' && (what === 'renew' || m.state !== 'expired')
+    && (phone ? m.phone === phone : sameName(said, m.name) || m.card_no.toLowerCase() === said.toLowerCase())).map((m) => ({ card: x, member: m })));
+  const { card, member } = pick(rows, (r) => `${r.member.name}, card ${r.member.card_no}`, `${said} has no card.`);
+  if (what === 'cancel') {
+    return {
+      title: 'do_card_cancel', lines: [member.name, `${card.name} · ${member.card_no}`], yes: ['cancel', 'radd', 'रद्द', 'कैंसल', 'कैंसिल'], careful: ['She cannot use it any more, and this cannot be undone.'],
+      run: () => save('cancel_membership', { p_id: member.id }),
+    };
+  }
+  if (!member.ends_on) throw new Ask(`${member.name}'s card never ends, so there is nothing to renew.`);
+  if (member.state === 'upcoming') throw new Ask(`${member.name}'s next card is already given. It starts on ${member.starts_on}.`);
+  const x = str(a.card) ? cardFrom(giving) : card.active ? card : cardFrom(giving);
+  const price = whole(a.price, 'The price') ?? x.price;
+  const start = member.state === 'active' ? addDays(member.ends_on, 1) : todayIST();
+  return {
+    title: 'do_card_renew', lines: [member.name, `${x.name} · ${member.card_no}`, formatINR(price), c.t('card_from', { date: formatDate(start, c.lang) }), ...gives(x)],
+    careful: price ? ['A bill still has to be made for the money, with "Membership card" as the service.'] : undefined,
+    run: () => save('give_membership', { p_type: x.id, p_phone: member.phone, p_name: member.name, p_price: price, p_renew: true }),
+  };
+}
+
 async function thisApp(a: Row, c: Ctx): Promise<Plan> {
   const what = oneOf(a.do, ['backup', 'language'], 'What should be done?');
   if (what === 'backup') return { title: 'backup_title', lines: [c.t('do_backup')], run: async () => { await saveBackup(); return { saved: true, note: 'The Excel file is in the downloads of this phone.' }; } };
@@ -1172,7 +1247,7 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
 }
 
 export const SCREENS: Record<string, string> = {
-  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', offers: '/offers', call_back: '/salon/callback',
+  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', offers: '/offers', memberships: '/memberships', call_back: '/salon/callback',
   bookings: '/bookings', new_booking: '/bookings/new', clients: '/clients', reports: '/reports', classes: '/classes', students: '/students', new_student: '/students/new', fees: '/fees',
   more: '/more', prices: '/more/catalog', courses: '/more/courses', team: '/more/team', class_times_and_holidays: '/more/slots', studio: '/more/studio', backup: '/more/backup', history: '/more/history', my_account: '/account',
 };
@@ -1192,7 +1267,7 @@ async function openScreen(a: Row, c: Ctx): Promise<Row> {
 export const ACTIONS = {
   booking, bill, udhaar_payment: udhaarPayment, close_day: closeDay, client,
   attendance, fees, admission, student, progress,
-  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, whatsapp,
+  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, membership, whatsapp,
 } satisfies Record<string, (a: Row, c: Ctx) => Promise<Plan>>;
 
 /** A plan to say back to her, a finished answer, or a question to ask. */

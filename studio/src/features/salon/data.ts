@@ -129,6 +129,8 @@ export function useWorkByStaff(from: string, to: string) {
 
 /** '₹350', '₹450–₹1,150' or 'From ₹550' */
 export function priceLabel(s: Service, fromWord: string): string {
+  // A card or an offer: any amount.
+  if (s.is_variable && s.price === 0) return '₹ …';
   if (s.is_variable) return `${fromWord} ${formatINR(s.price)}`;
   if (s.price_min != null && s.price_max != null && s.price_min !== s.price_max) {
     return `${formatINR(s.price_min)}–${formatINR(s.price_max)}`;

@@ -1,7 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertCircle, Banknote, CalendarCheck, Check, ChevronDown, CreditCard, HandCoins, Minus, Pencil, Plus, Smartphone, Split, StickyNote, Tag, Users, X,
-} from 'lucide-react';
+import { AlertCircle, Banknote, CalendarCheck, Check, ChevronDown, CreditCard, HandCoins, Minus, Pencil, Plus, Smartphone, Split, StickyNote, Tag, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMe, useTeam } from '../../auth/auth';
@@ -19,6 +17,7 @@ import { normalizePhone } from '../../lib/whatsapp';
 import { iconFor, picturesHelp, ServiceIcon, type ServiceIconName } from '../../components/ServiceIcon';
 import { advancePaid, useBooking } from '../bookings/data';
 import { useClientCard } from '../clients/data';
+import { useClientMembership } from '../memberships/data';
 import { ReviewSheet, shouldAskReview } from '../clients/ReviewSheet';
 import { useSettings } from '../students/data';
 import { needsPrice, priceLabel, useFrequentServices, useServiceCatalog, useUdhaarForPhone } from './data';
@@ -202,6 +201,7 @@ export default function LogVisitPage() {
 
   // Notes about her (allergies, preferences) and when she last asked for a review.
   const card = useClientCard(phone);
+  const member = useClientMembership(phone).data;
 
   // Does this client already owe udhaar from an earlier visit?
   const owedRows = useUdhaarForPhone(phone).data ?? [];
@@ -550,6 +550,10 @@ export default function LogVisitPage() {
               <input id="cn" className="input" value={client} onChange={(e) => setClient(e.target.value)} autoComplete="off"
                 aria-invalid={needsClient && !client.trim() ? true : undefined} />
             </Field>
+            {member && (
+              <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><CreditCard />
+                <span>{[member.card_type, member.card_no, member.discount_percent != null ? t('card_off', { n: member.discount_percent }) : null, member.benefits].filter(Boolean).join(' · ')}</span></div>
+            )}
             {card.data?.notes && (
               <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><StickyNote /><span>{card.data.notes}</span></div>
             )}
@@ -770,7 +774,7 @@ function PriceSheet({ target, onClose, onDone }: {
   const { t, lang } = useI18n();
   const [value, setValue] = useState<number | null>(null);
   useEffect(() => {
-    if (target) setValue(target.current ?? target.service.price);
+    if (target) setValue(target.current ?? (target.service.price || null));
   }, [target]);
   if (!target) return null;
   const s = target.service;
@@ -782,7 +786,7 @@ function PriceSheet({ target, onClose, onDone }: {
         <Field
           label={t('price')}
           htmlFor="ps"
-          hint={s.is_variable ? t('log_from_hint', { price: formatINR(s.price) })
+          hint={s.is_variable && s.price === 0 ? undefined : s.is_variable ? t('log_from_hint', { price: formatINR(s.price) })
             : ranged ? t('log_range_hint', { min: formatINR(s.price_min!), max: formatINR(s.price_max!) })
               : t('log_menu_price', { price: formatINR(s.price) })}
         >

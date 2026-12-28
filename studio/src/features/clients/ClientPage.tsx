@@ -1,16 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Cake, Check, MessageCircle, Pencil, Phone, Star, StickyNote } from 'lucide-react';
+import { CalendarPlus, Cake, Check, CreditCard, MessageCircle, Pencil, Phone, Star, StickyNote } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useTeamNames } from '../../auth/auth';
-import { ErrorBox, Field, Loaded, Page, Sheet, TopBar, useToast } from '../../components/ui';
+import { ErrorBox, Field, Loaded, Page, PhoneInput, Sheet, TopBar, useToast } from '../../components/ui';
 import { useI18n } from '../../i18n/i18n';
 import { daysUntilBirthday, formatDate, formatTime, todayIST } from '../../lib/dates';
 import { formatINR, sum } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
 import type { Client } from '../../lib/types';
-import { formatPhone, telLink, waLink } from '../../lib/whatsapp';
+import { formatPhone, normalizePhone, telLink, waLink } from '../../lib/whatsapp';
 import { doneBy, useUdhaarStatus } from '../salon/data';
+import { useClientMembership } from '../memberships/data';
 import { useSettings } from '../students/data';
 import { birthdayMessage, useClientProfile } from './data';
 import { ReviewSheet } from './ReviewSheet';
@@ -23,6 +24,7 @@ export default function ClientPage() {
   const { t, lang } = useI18n();
   const q = useClientProfile(phone);
   const udhaar = useUdhaarStatus();
+  const member = useClientMembership(phone).data;
   const settings = useSettings();
   const nameOf = useTeamNames();
   const today = todayIST();
@@ -73,6 +75,11 @@ export default function ClientPage() {
                     {wa && <a className="icon-btn icon-btn-wa" href={wa} target="_blank" rel="noopener" aria-label="WhatsApp"><MessageCircle /></a>}
                   </div>
                 </div>
+
+                {member && (
+                  <Link to="/memberships" className="notice notice-info"><CreditCard />
+                    <span className="grow">{[member.card_type, member.card_no, member.ends_on ? t('offer_till', { date: formatDate(member.ends_on, lang) }) : null].filter(Boolean).join(' · ')}</span></Link>
+                )}
 
                 {owed > 0 && (
                   <Link to="/salon/udhaar" className="notice notice-warning"><span className="grow">{t('udhaar_owed', { amount: formatINR(owed) })}</span></Link>
@@ -158,12 +165,17 @@ export default function ClientPage() {
   );
 }
 
-function EditClientSheet({ phone, client, fallbackName, onClose }: {
-  phone: string; client: Client | null; fallbackName: string | null; onClose: () => void;
+/** Changes a client's details, or adds a new client when no phone is given. */
+export function EditClientSheet({ phone: fixed, known = [], client, fallbackName, onClose }: {
+  phone?: string; known?: string[]; client: Client | null; fallbackName: string | null; onClose: () => void;
 }) {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
   const toast = useToast();
+  const [typed, setTyped] = useState('');
+  const phone = fixed ?? normalizePhone(typed);
+  // Saving over someone already on the list would wipe her notes.
+  const taken = !fixed && !!phone && known.includes(phone);
   const [name, setName] = useState(client?.name ?? fallbackName ?? '');
   const [notes, setNotes] = useState(client?.notes ?? '');
   const [day, setDay] = useState(client?.birth_day ? String(client.birth_day) : '');
@@ -183,8 +195,9 @@ function EditClientSheet({ phone, client, fallbackName, onClose }: {
   const monthName = (n: number) => new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN', { month: 'long', timeZone: 'UTC' })
     .format(new Date(Date.UTC(2000, n - 1, 1)));
   return (
-    <Sheet open onClose={onClose} title={t('client_edit')}>
+    <Sheet open onClose={onClose} title={fixed ? t('client_edit') : t('client_add')}>
       <div className="stack">
+        {!fixed && <Field label={t('phone')} htmlFor="cl-p" error={taken ? t('client_exists') : null}><PhoneInput id="cl-p" value={typed} onChange={setTyped} /></Field>}
         <Field label={t('name')} htmlFor="cl-n"><input id="cl-n" className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label={t('client_notes')} htmlFor="cl-no" hint={t('client_notes_hint')}>
           <textarea id="cl-no" className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -202,7 +215,7 @@ function EditClientSheet({ phone, client, fallbackName, onClose }: {
         </div>
         {!bdayOk && <div className="field"><p className="error">{t('client_birthday_both')}</p></div>}
         {m.error && <ErrorBox error={m.error} />}
-        <button className="btn btn-primary btn-lg btn-block" disabled={!bdayOk || m.isPending} aria-busy={m.isPending} onClick={() => m.mutate()}>
+        <button className="btn btn-primary btn-lg btn-block" disabled={!bdayOk || !phone || taken || (!fixed && !name.trim()) || m.isPending} aria-busy={m.isPending} onClick={() => m.mutate()}>
           <Check /> {t('save')}
         </button>
       </div>

@@ -120,6 +120,7 @@ const TOPICS: Record<string, string> = {
   prices: 'the salon menu and course fees; name can be part of a service name in English',
   studio: 'weekly off, holidays, class times, last backup',
   offers: 'offers (packages) running now, their rules, which clients are on each, what each has had, what is left, paid and still to pay; name can be a client or an offer',
+  memberships: 'membership cards: the kinds, who has one, their discount and benefits, and whose is ending soon; name can be a client, a card or a card number',
   changes: 'who changed what in the app between two dates; name is the person who did it',
 };
 
@@ -171,7 +172,7 @@ export const assistantSetup = {
 /** Everything about looking things up stays the same; how it helps is replaced. */
 const HELPER = ASSISTANT.replace(/HOW YOU HELP[\s\S]*?\nRULES\n/, `HOW YOU HELP
 ${SUGGEST}
-- You can do almost anything the app can do, with the tools: bookings, bills, offers, udhaar, closing the day, clients, attendance, fees, new students, employees, prices, holidays, backup and more. When she asks for something, do it with the tool. Never send her to find a button for something you can do.
+- You can do almost anything the app can do, with the tools: bookings, bills, offers, membership cards, udhaar, closing the day, clients, attendance, fees, new students, employees, prices, holidays, backup and more. When she asks for something, do it with the tool. Never send her to find a button for something you can do.
 - You fill in the forms and press the buttons for her, with these tools. Never say you cannot make changes in the app, and never tell her to fill in a form herself.
 - New employee, or staff details: team_member. Ask only for what is missing: the name and the work they do. The phone number is optional.
 - The one thing she types herself is a PIN, so nobody nearby hears it. If she asks for a PIN or a login, call open_screen with "team" at once and tell her to tap the person's name there.
@@ -302,6 +303,12 @@ const helperTools = [
     last_day: text(`The last day clients can join, ${DATE}, only if she says one.`), no_last_day: yes('She says it has no last day.'), days_to_use: num('How many days a client has to use it, only if she says.'),
     paid_now: num('For add_client or payment: rupees paid now. 0 for nothing.'), staff: text('Who did the service. "me" for Namita ji.'),
   }, ['do']),
+  tool('membership', `Membership cards. Makes, changes or stops a kind of card (such as Gold), gives a client a card, renews it or cancels it. For a new kind, let her describe it, then ask only for what is missing, one question at a time.${SAVES}`, {
+    do: choice(['new_card', 'change_card', 'stop_card', 'bring_back_card', 'give', 'renew', 'cancel'], 'new_card is a new kind of card. give is for one client.'),
+    card: text('The kind of card, in English letters, such as Gold.'), new_name: text('For change_card: to correct the name.'), client: text('The client\'s name.'), phone: text('Her mobile, for a new client.'), card_no: text('The number on the card, only if she says one.'),
+    price: num('Rupees.'), valid_days: num('One year is 365.'), never_ends: yes('She says the card has no end date.'), discount_percent: num('Discount on every visit. 0 to remove it.'),
+    benefits: text('What else it gives, in short, clear English. Only what she said.'),
+  }, ['do']),
   tool('this_app', `Saves a backup of everything as an Excel file on this phone, or changes the app\'s language.${SAVES}`, { do: choice(['backup', 'language']), language: choice(['hindi', 'english']) }, ['do']),
   tool('whatsapp', 'Writes a WhatsApp message and shows a button. She sends it herself in WhatsApp.', {
     kind: choice(['booking_confirm', 'booking_reminder', 'fee_reminder', 'udhaar_reminder', 'come_back', 'birthday', 'review', 'own_words'], 'The app has ready wording for all but own_words.'),
@@ -309,7 +316,7 @@ const helperTools = [
     text: text('For own_words: what she wants to say, in polite English unless she asks for Hindi. Add nothing.'),
   }, ['kind', 'to']),
   tool('open_screen', 'Opens a screen of the app for her. Changes nothing.', {
-    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'offers', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
+    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'offers', 'memberships', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
     name: text('For clients or students: whose page.'), day: text(`For bookings, salon_today or close_day: which day ${DATE}.`),
   }, ['screen']),
   tool('finish', 'Saves what is on her screen, after she has heard it and clearly said yes. Or forgets it.', {

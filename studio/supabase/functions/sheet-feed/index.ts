@@ -7,7 +7,9 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const TABS = new Set(['students', 'daily', 'monthly', 'clients', 'employees', 'offers']);
+const RECORDS = ['students', 'daily', 'monthly', 'clients', 'employees'];
+const BUSINESS = ['client_data', 'birthdays', 'prices', 'card_types', 'members', 'offer_list', 'offers'];
+const TABS = new Set([...RECORDS, ...BUSINESS]);
 
 /** Compares without leaking how much of the key matched. */
 function sameKey(a: string, b: string): boolean {
@@ -39,7 +41,7 @@ Deno.serve(async (req) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
-  const { data, error } = tab === 'offers' ? await admin.rpc('sheet_offers') : await admin.rpc('sheet_feed', { p_tab: tab });
+  const { data, error } = await admin.rpc(BUSINESS.includes(tab) ? 'sheet_business' : 'sheet_feed', { p_tab: tab });
   if (error) return new Response('Could not read the data', { status: 500 });
 
   const csv = (data as unknown[][]).map((row) => row.map(csvCell).join(',')).join('\r\n');

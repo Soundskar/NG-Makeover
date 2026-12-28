@@ -88,7 +88,7 @@ describe('catalog seed', () => {
     const [c] = await su<{ courses: number; modules: number; cats: number; services: number }>(`
       select (select count(*)::int from courses) as courses, (select count(*)::int from course_modules) as modules,
              (select count(*)::int from service_categories) as cats, (select count(*)::int from services) as services`);
-    expect(c).toEqual({ courses: 4, modules: 12, cats: 10, services: 76 });
+    expect(c).toEqual({ courses: 4, modules: 12, cats: 11, services: 78 });
     const [combo] = await su<{ n: number }>(`select cardinality(included_course_ids) as n from courses where code = 'combo'`);
     expect(combo!.n).toBe(3);
   });
@@ -820,5 +820,86 @@ describe('offers', () => {
     await as('owner', 'select cancel_client_offer($1)', [first]);
     expect((await card(first)).state).toBe('cancelled');
     await expect(as('owner', 'select pay_offer($1, 1)', [first])).rejects.toThrow(/over/);
+  });
+});
+
+describe('membership cards', () => {
+  interface M { id: string; card_no: string; state: string; renewed: boolean; starts_on: string; ends_on: string | null; phone: string | null; discount_percent: number | null; price: number }
+  const all = async (who: Who = 'owner') => (await as<{ b: { id: string; name: string; members: M[] }[] }>(who, 'select memberships_board() as b'))[0]!.b.flatMap((c) => c.members);
+  const card = async (p: object, who: Who = 'owner') => (await as<{ id: string }>(who, 'select save_card_type($1::jsonb) as id', [JSON.stringify(p)]))[0]!.id;
+  const give = async (type: string, phone: string, extra: { price?: number; no?: string; renew?: boolean } = {}, who: Who = 'owner') =>
+    (await as<{ id: string }>(who, 'select give_membership($1, $2, $3, $4, $5, $6) as id', [type, phone, 'Card Test', extra.price ?? null, extra.no ?? null, extra.renew ?? false]))[0]!.id;
+  const one = async (id: string) => (await all()).find((m) => m.id === id)!;
+  const day = async (n: number) => (await su<{ d: string }>('select (today_ist() + $1::int)::text as d', [n]))[0]!.d;
+  let gold: string;
+  let first: string;
+
+  it('gives one card per client, and a number of its own', async () => {
+    gold = await card({ name: 'Gold', price: 2000, valid_days: 365, discount_percent: 10, benefits: 'Free threading' });
+    await expect(card({ name: 'X', price: 1 }, 'staff')).rejects.toThrow(/Not allowed/);
+    first = await give(gold, '9811166601');
+    expect(await one(first)).toMatchObject({ state: 'active', price: 2000, discount_percent: 10, starts_on: await today(), ends_on: await day(364) });
+    expect((await one(first)).card_no).toMatch(/^NG-\d{4}$/);
+    await expect(give(gold, '9811166601')).rejects.toThrow(/already has a card/);
+    await expect(give(gold, '9811166602', { no: (await one(first)).card_no.toLowerCase() })).rejects.toThrow(/another client/);
+    await expect(give(gold, '9811166602', { price: 5 }, 'staff')).rejects.toThrow(/Only the owner/);
+    expect((await one(await give(gold, '9811166602', { no: 'VIP 7' }, 'staff'))).card_no).toBe('VIP 7');
+  });
+
+  it('renews without losing days, keeps the number, and only once', async () => {
+    const next = await give(gold, '9811166601', { renew: true });
+    expect(await one(next)).toMatchObject({ state: 'upcoming', starts_on: await day(365), card_no: (await one(first)).card_no });
+    expect((await one(first)).renewed).toBe(true);
+    await expect(give(gold, '9811166601', { renew: true })).rejects.toThrow(/already has a card/);
+    await as('owner', 'select cancel_membership($1)', [next]);
+    expect((await one(first)).renewed).toBe(false);
+  });
+
+  it('shows her card on the bill, with what she took it for, only while it is valid', async () => {
+    const now = async (who: Who) => (await as<{ m: { discount_percent: number; card_type: string } | null }>(who, `select client_membership('9811166601') as m`))[0]!.m;
+    await card({ id: gold, name: 'Gold', price: 2500, valid_days: 365, discount_percent: 5 });
+    expect(await now('staff')).toMatchObject({ card_type: 'Gold', discount_percent: 10 });
+    expect(await now('trainer')).toBeNull();
+    await su(`update memberships set starts_on = today_ist() - 400, ends_on = today_ist() - 1 where id = $1`, [first]);
+    expect(await now('staff')).toBeNull();
+    expect((await one(first)).state).toBe('expired');
+    // Ended: the new one starts today and keeps her number.
+    expect(await one(await give(gold, '9811166601'))).toMatchObject({ state: 'active', starts_on: await today(), card_no: (await one(first)).card_no });
+  });
+
+  it('keeps numbers from staff, and the tables from direct changes', async () => {
+    expect((await all('staff')).every((m) => m.phone === null)).toBe(true);
+    expect(await as('staff', 'select * from memberships')).toEqual([]);
+    await expect(as('owner', `update memberships set price = 0`)).rejects.toThrow(/permission denied/);
+    await expect(as('anon', `select client_membership('9811166601')`)).rejects.toThrow(/permission denied/);
+    await expect(as('staff', 'select cancel_membership($1)', [first])).rejects.toThrow(/Not allowed/);
+  });
+});
+
+describe('the business sheet', () => {
+  const tab = async (name: string) => {
+    await db.exec('set role service_role');
+    try { return (await db.query<{ f: unknown[][] }>('select sheet_business($1) as f', [name])).rows[0]!.f; } finally { await db.exec('reset role'); }
+  };
+  it('is for the server only', async () => {
+    await expect(as('owner', `select sheet_business('client_data')`)).rejects.toThrow(/permission denied/);
+    await expect(tab('passwords')).rejects.toThrow(/Unknown tab/);
+  });
+  it.each(['client_data', 'birthdays', 'prices', 'card_types', 'members', 'offer_list', 'offers'])('%s has a header and full rows', async (name) => {
+    await su(`update clients set birth_day = 29, birth_month = 2 where phone = '9811166601'`);
+    const [head, ...lines] = await tab(name);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((l) => l.length === head!.length)).toBe(true);
+  });
+  it('puts each client\'s birthday and card in her row, and leaves bill-only lines out of the prices', async () => {
+    const [head, ...lines] = await tab('client_data');
+    const her = lines.find((l) => l[1] === '98111 66601')!;
+    expect(her[head!.indexOf('Birthday')]).toBe('29 Feb');
+    expect(her[head!.indexOf('Membership card')]).toBe('Gold');
+    const days = (await tab('birthdays')).slice(1).map((l) => Number(l[1]));
+    expect(days).toEqual([...days].sort((a, b) => a - b));
+    expect(days.every((d) => d >= 0 && d <= 366)).toBe(true);
+    const prices = await tab('prices');
+    expect(prices.length - 1).toBe(76);
   });
 });

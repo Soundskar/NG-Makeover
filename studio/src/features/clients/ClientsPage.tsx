@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cake, ChevronRight, StickyNote, Users } from 'lucide-react';
+import { Cake, ChevronRight, CreditCard, StickyNote, UserPlus, Users } from 'lucide-react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, Initials, Loaded, Page, SearchInput, TopBar, useToast } from '../../components/ui';
 import { errorText, useI18n } from '../../i18n/i18n';
@@ -8,7 +9,9 @@ import { haptic } from '../../lib/haptics';
 import { formatINR } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
 import { formatPhone, normalizePhone, waLink } from '../../lib/whatsapp';
+import { useMemberships } from '../memberships/data';
 import { useSettings } from '../students/data';
+import { EditClientSheet } from './ClientPage';
 import { birthdayMessage, useClientList } from './data';
 
 /** Owner: everyone who has visited or booked, with birthdays coming up. */
@@ -20,6 +23,8 @@ export default function ClientsPage() {
   const settings = useSettings();
   const studio = settings.data?.settings.studio_name ?? 'Namita Garg Makeover';
   const today = todayIST();
+  const [adding, setAdding] = useState(false);
+  const cardOf = new Map((useMemberships().data ?? []).flatMap((c) => c.members.filter((m) => m.state === 'active').map((m) => [m.phone, c.name] as const)));
   const [params, setParams] = useSearchParams();
   const search = params.get('q') ?? '';
   // Birthday wishes sent this year, so a wished client drops off the list.
@@ -75,7 +80,11 @@ export default function ClientsPage() {
                   </section>
                 )}
 
-                <p className="muted small">{t('clients_count', { n: rows.length })}</p>
+                <div className="row-between">
+                  <span className="muted small">{t('clients_count', { n: rows.length })}</span>
+                  <button className="btn btn-sm btn-soft" onClick={() => setAdding(true)}><UserPlus /> {t('client_add')}</button>
+                </div>
+                {adding && <EditClientSheet client={null} known={all.map((c) => c.phone)} fallbackName={null} onClose={() => setAdding(false)} />}
                 {rows.length === 0 ? <Empty icon={<Users />} title={q ? t('students_none_match') : t('clients_none')} sub={q ? undefined : t('clients_none_sub')} /> : (
                   <div className="list">
                     {rows.slice(0, 300).map((c) => (
@@ -93,6 +102,12 @@ export default function ClientsPage() {
                               <span style={{ color: 'var(--accent-ink)' }}> · {t('client_booked_on', { date: formatDate(c.next_booking, lang, false) })}</span>
                             )}
                           </span>
+                          {(c.birth_day || cardOf.has(c.phone)) && (
+                            <span className="sub row" style={{ gap: 6 }}>
+                              {c.birth_day && c.birth_month && <><Cake size={15} aria-label={t('client_birthday')} /> {formatDate(`2000-${String(c.birth_month).padStart(2, '0')}-${String(c.birth_day).padStart(2, '0')}`, lang, false)}</>}
+                              {cardOf.has(c.phone) && <><CreditCard size={15} aria-hidden="true" /> {cardOf.get(c.phone)}</>}
+                            </span>
+                          )}
                         </span>
                         {c.spent > 0 && <span className="end num title">{formatINR(c.spent)}</span>}
                         <ChevronRight className="chev" />

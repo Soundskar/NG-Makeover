@@ -20,6 +20,7 @@ const UdhaarPage = lazy(() => import('./features/salon/UdhaarPage'));
 const StaffWorkPage = lazy(() => import('./features/salon/StaffWorkPage'));
 const CallbackPage = lazy(() => import('./features/salon/CallbackPage'));
 const OffersPage = lazy(() => import('./features/offers/OffersPage'));
+const MembershipsPage = lazy(() => import('./features/memberships/MembershipsPage'));
 const ReportsPage = lazy(() => import('./features/reports/ReportsPage'));
 const BookingsPage = lazy(() => import('./features/bookings/BookingsPage'));
 const BookingFormPage = lazy(() => import('./features/bookings/BookingFormPage'));
@@ -102,6 +103,7 @@ export function App() {
         {owner && <Route path="salon/udhaar" element={<UdhaarPage />} />}
         {owner && <Route path="salon/work" element={<StaffWorkPage />} />}
         {owner && <Route path="salon/callback" element={<CallbackPage />} />}
+        {owner && <Route path="memberships" element={<MembershipsPage />} />}
         {staff && <Route path="offers" element={<OffersPage />} />}
         {owner && <Route path="bookings" element={<BookingsPage />} />}
         {owner && <Route path="bookings/new" element={<BookingFormPage />} />}
