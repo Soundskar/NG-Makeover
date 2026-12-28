@@ -13,5 +13,6 @@ verify_jwt = true
 [functions.sheet-feed]
 verify_jwt = false
 
+# Open while the voice screen is only practice; the function has its own switch (OPEN_FOR_TESTING).
 [functions.voice-token]
-verify_jwt = true
+verify_jwt = false

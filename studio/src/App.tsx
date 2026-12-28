@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth/auth';
 import { BootErrorPage, InactivePage, LoginPage, NotConfiguredPage } from './auth/LoginPage';
 import { BottomNav } from './components/BottomNav';
@@ -60,8 +60,19 @@ function homeFor(p: Profile): string {
 
 export function App() {
   const { status, profile } = useAuth();
+  const { pathname } = useLocation();
 
   if (!configured) return <NotConfiguredPage />;
+  // Open for testing: the voice screen only holds made-up messages, so it needs no
+  // login. Remove this before real client messages go into it.
+  if (pathname === '/voice' && status !== 'ready') {
+    return (
+      <div className="shell no-nav">
+        <OfflineBanner />
+        <Suspense fallback={<Splash />}><VoicePage /></Suspense>
+      </div>
+    );
+  }
   if (status === 'loading') return <Splash />;
   if (status === 'error') return <BootErrorPage />;
   if (status === 'signed_out') return <LoginPage />;

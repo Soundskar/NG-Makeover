@@ -83,6 +83,10 @@ What it says and its rules are in `supabase/functions/voice-token/setup.ts`
 itself (`src/features/voice/gate.ts`). Use a paid Gemini key before putting in
 real client messages: Google may use free-tier data to improve its products.
 
+While it is only practice, `/voice` opens without a login. Before real messages
+or a paid key go in, remove the `/voice` exception in `src/App.tsx`, set
+`OPEN_FOR_TESTING` to false in `voice-token/index.ts`, and deploy both again.
+
 ## Google Sheet of records
 
 The Google Sheet "NG Studio records" has tabs for Students, Daily log, Monthly

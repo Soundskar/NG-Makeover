@@ -1,9 +1,16 @@
-// Gives the owner's phone a short-lived pass to talk to Gemini. The real Gemini
+// Gives the phone a short-lived pass to talk to Gemini. The real Gemini
 // key stays here as a Supabase secret and never reaches the app. Each pass opens
 // one conversation, must be used within a minute, and stops working after ten.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { MODEL, setup } from './setup.ts';
+
+// While the voice screen is only practice, it works without a login. Set this to
+// false, and deploy again, before a paid Gemini key or real client messages go in.
+const OPEN_FOR_TESTING = true;
+// Without a login, anyone with the link could use up the Gemini quota, so cap it.
+const OPEN_PASSES_PER_HOUR = 30;
+let recent: number[] = [];
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -22,16 +29,23 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Not allowed.' }, 405);
 
   try {
-    const admin = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-      { auth: { persistSession: false, autoRefreshToken: false } },
-    );
-    const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
-    const { data: auth } = await admin.auth.getUser(token);
-    if (!auth.user) return json({ error: 'Please log in again.' }, 401);
-    const { data: caller } = await admin.from('profiles').select('is_owner, active').eq('id', auth.user.id).maybeSingle();
-    if (!caller?.is_owner || !caller.active) return json({ error: 'Not allowed.' }, 403);
+    if (OPEN_FOR_TESTING) {
+      const hourAgo = Date.now() - 3_600_000;
+      recent = recent.filter((t) => t > hourAgo);
+      if (recent.length >= OPEN_PASSES_PER_HOUR) return json({ error: 'The voice assistant is busy. Try again in a while.' }, 429);
+      recent.push(Date.now());
+    } else {
+      const admin = createClient(
+        Deno.env.get('SUPABASE_URL')!,
+        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+        { auth: { persistSession: false, autoRefreshToken: false } },
+      );
+      const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+      const { data: auth } = await admin.auth.getUser(token);
+      if (!auth.user) return json({ error: 'Please log in again.' }, 401);
+      const { data: caller } = await admin.from('profiles').select('is_owner, active').eq('id', auth.user.id).maybeSingle();
+      if (!caller?.is_owner || !caller.active) return json({ error: 'Not allowed.' }, 403);
+    }
 
     const key = Deno.env.get('GEMINI_API_KEY');
     if (!key) return json({ error: 'The voice assistant is not set up yet.' }, 503);
