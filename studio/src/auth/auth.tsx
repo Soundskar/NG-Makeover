@@ -16,31 +16,6 @@ interface Auth {
   retry: () => void;
 }
 
-/**
- * TEMPORARY, while the app is rebuilt with made-up data: nobody has to log in.
- * The app signs itself in as the shared Guest (supabase/functions/open-login).
- * Set to false to bring the login screen back; README says how to close it fully.
- */
-const OPEN_APP = true;
-
-let opening: Promise<boolean> | null = null;
-/** Signs in as Guest. False means it didn't work, so the login screen shows. */
-function openLogin(): Promise<boolean> {
-  opening ??= (async () => {
-    try {
-      const { data, error } = await supabase.functions.invoke('open-login', { body: {} });
-      if (error) return false;
-      const res = await supabase.auth.verifyOtp({ token_hash: (data as { token_hash: string }).token_hash, type: 'email' });
-      return !res.error;
-    } catch {
-      return false;
-    } finally {
-      opening = null;
-    }
-  })();
-  return opening;
-}
-
 const Ctx = createContext<Auth | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -51,18 +26,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { setLang } = useI18n();
   const qc = useQueryClient();
 
-  // Open app: no session yet, so get the Guest one before showing anything.
-  const [doorTried, setDoorTried] = useState(!OPEN_APP);
-  const signedOut = session === null;
+  // The app used to open by itself as a shared Guest, now switched off. A phone
+  // that still holds that session goes straight to the login screen.
+  const wasGuest = session?.user.app_metadata?.guest === true;
   useEffect(() => {
-    if (!OPEN_APP || !signedOut) return;
-    let live = true;
-    setDoorTried(false);
-    void openLogin().then(() => live && setDoorTried(true));
-    return () => {
-      live = false;
-    };
-  }, [signedOut]);
+    if (wasGuest) void supabase.auth.signOut({ scope: 'local' });
+  }, [wasGuest]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -118,8 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const status: Status =
     session && loadFailed && profile === undefined ? 'error'
-      : session === undefined || (session && profile === undefined) ? 'loading'
-        : !session ? (doorTried ? 'signed_out' : 'loading')
+      : session === undefined || wasGuest || (session && profile === undefined) ? 'loading'
+        : !session ? 'signed_out'
           : profile && profile.active ? 'ready'
             : 'inactive';
 

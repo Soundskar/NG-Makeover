@@ -1,4 +1,5 @@
-// TEMPORARY. While the app is being rebuilt with made-up data, this lets anyone
+// CLOSED since 29 Dec 2026: everyone logs in. While the app was being rebuilt with
+// made-up data, this let anyone
 // with the link in as a shared "Guest" owner, without typing a login.
 //
 // To close it: set OPEN to false and deploy this function. That also switches the
@@ -7,7 +8,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const OPEN = true;
+const OPEN = false;
 const USERNAME = 'guest';
 const EMAIL = 'guest@ngstudio.invalid';
 

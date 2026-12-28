@@ -20,17 +20,10 @@ The plan this is built from is in [PLAN.md](PLAN.md).
   resets PINs and switches people off from **More → Team & logins**, through
   the `manage-staff` Edge Function.
 
-## Open for now (temporary)
+## The old open entry
 
-While the app is rebuilt with made-up data, it opens without a login: it signs
-itself in as a shared "Guest" owner. **Anyone with the link can see and change
-everything, so no real student or client may be added.** To close it:
-
-1. Set `OPEN = false` in `supabase/functions/open-login/index.ts`, run
-   `npx supabase functions deploy open-login`, then open the app once. That
-   switches the Guest login off, also on phones that are already in.
-2. Set `OPEN_APP = false` in `src/auth/auth.tsx` and deploy the app.
-3. Check More → Team & logins: Guest should be off, and no other login unknown.
+Until 29 Dec 2026 the app opened without a login, as a shared "Guest" owner. That
+is closed: `open-login` only switches Guest off, and the app shows the login screen.
 
 ## Run it locally
 
@@ -95,9 +88,7 @@ What it says and its rules are in `supabase/functions/voice-token/setup.ts`
 itself (`src/features/voice/gate.ts`). Use a paid Gemini key before putting in
 real client messages: Google may use free-tier data to improve its products.
 
-While it is only practice, `/voice` opens without a login. Before real messages
-or a paid key go in, remove the `/voice` exception in `src/App.tsx`, set
-`OPEN_FOR_TESTING` to false in `voice-token/index.ts`, and deploy both again.
+`/voice` needs an owner login, like the rest of the app.
 
 ## Login list
 

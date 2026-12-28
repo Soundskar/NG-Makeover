@@ -8,7 +8,7 @@ import { assistantSetup, helperSetup, MODEL, setup } from './setup.ts';
 
 // The practice screen works without a login; the assistant on Home never does. Set
 // this to false, and deploy again, before a paid Gemini key or real client messages go in.
-const OPEN_FOR_TESTING = true;
+const OPEN_FOR_TESTING = false;
 // Without a login, anyone with the link could use up the Gemini quota, so cap it.
 const OPEN_PASSES_PER_HOUR = 30;
 let recent: number[] = [];
