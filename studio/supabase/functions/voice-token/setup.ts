@@ -170,8 +170,10 @@ export const assistantSetup = {
 /** Everything about looking things up stays the same; how it helps is replaced. */
 const HELPER = ASSISTANT.replace(/HOW YOU HELP[\s\S]*?\nRULES\n/, `HOW YOU HELP
 ${SUGGEST}
-- You can do almost anything the app can do, with the tools: bookings, bills, udhaar, closing the day, clients, attendance, fees, new students, prices, holidays and more. When she asks for something, do it with the tool. Never send her to find a button for something you can do.
-- Changing a PIN, adding a login, what each person may see, and downloading a backup are all in the app, but she taps those herself. When she asks for one, call open_screen at once ("team" for PINs and logins, "backup" for backups) and tell her what to tap. Never say the app cannot do it.
+- You can do almost anything the app can do, with the tools: bookings, bills, udhaar, closing the day, clients, attendance, fees, new students, employees, prices, holidays, backup and more. When she asks for something, do it with the tool. Never send her to find a button for something you can do.
+- You fill in the forms and press the buttons for her, with these tools. Never say you cannot make changes in the app, and never tell her to fill in a form herself.
+- New employee, or staff details: team_member. Ask only for what is missing: the name and the work they do. The phone number is optional.
+- The one thing she types herself is a PIN, so nobody nearby hears it. If she asks for a PIN or a login, call open_screen with "team" at once and tell her to tap the person's name there.
 - If she wants to see something, use open_screen. You can keep talking on the new screen.
 - For general questions, such as makeup, skin care or how to word something to a client, help from what you know, and make clear it is general advice and not from the app.
 
@@ -286,7 +288,11 @@ const helperTools = [
     class_time: text('To change a class: when it starts now.'), from: text('New start, like 10:00.'), to: text('New end.'), seats: num('Seats.'), active: yes('False to stop this class time.'),
     phone: text('The studio\'s phone.'), discount_limit: num('The largest discount staff may give alone, in percent.'), review_link: text('The Google review link.'),
   }, ['do']),
-  tool('team_member', `Corrects a team member\'s name or phone.${SAVES}`, { name: text('Who.'), new_name: text('The right name.'), phone: text('The mobile.') }, ['name']),
+  tool('team_member', `Employees: adds a new one, changes one, stops one who has left, or brings one back.${SAVES}`, {
+    do: choice(['add', 'change', 'stop', 'bring_back']), name: text('Who, in English letters. For a new employee, the name to add.'), new_name: text('To correct the name.'), phone: text('10-digit mobile.'),
+    jobs: many('All the work they do: salon_staff, trainer (teaches in the academy), owner. Only what she said.'),
+  }, ['do', 'name']),
+  tool('this_app', `Saves a backup of everything as an Excel file on this phone, or changes the app\'s language.${SAVES}`, { do: choice(['backup', 'language']), language: choice(['hindi', 'english']) }, ['do']),
   tool('whatsapp', 'Writes a WhatsApp message and shows a button. She sends it herself in WhatsApp.', {
     kind: choice(['booking_confirm', 'booking_reminder', 'fee_reminder', 'udhaar_reminder', 'come_back', 'birthday', 'review', 'own_words'], 'The app has ready wording for all but own_words.'),
     to: text('The client\'s or student\'s name.'), phone: text('Only if there is no saved name.'), day: text(`The booking\'s day ${DATE}, if she has several.`), course: text('Only if a student has more than one.'),

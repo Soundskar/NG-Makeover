@@ -3,6 +3,7 @@ import { Check, MessageCircle, Mic, Square, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/auth';
+import { useChooseLanguage } from '../../components/LanguageButton';
 import { useToast } from '../../components/ui';
 import { errorText, useI18n, type TKey } from '../../i18n/i18n';
 import { haptic } from '../../lib/haptics';
@@ -42,8 +43,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const agent = useRef<VoiceAgent | null>(null);
   // The language can be changed, and screens opened, in the middle of a conversation.
-  const now = useRef({ t, lang, navigate, me: profile?.id ?? '' });
-  now.current = { t, lang, navigate, me: profile?.id ?? '' };
+  const chooseLang = useChooseLanguage();
+  const now = useRef({ t, lang, navigate, chooseLang, me: profile?.id ?? '' });
+  now.current = { t, lang, navigate, chooseLang, me: profile?.id ?? '' };
 
   const start = (question?: string) => {
     if (agent.current) return;
@@ -60,7 +62,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         lookUp: async (x) => (await ready)[0].lookUp(x.topic, { from: x.from as string, to: x.to as string, name: x.name as string }),
         act: async (name, x) => {
           const { t: words, lang: l, me } = now.current;
-          return (await ready)[1].act(name, x, { t: words, lang: l, me, go: (path) => now.current.navigate(path) });
+          return (await ready)[1].act(name, x, { t: words, lang: l, me, go: (path) => now.current.navigate(path), setLang: (x) => now.current.chooseLang(x) });
         },
         onPlan: (p) => { setPlan(p); if (p) haptic(); },
         onSaved: (p, error) => {

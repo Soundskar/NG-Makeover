@@ -1,6 +1,10 @@
 // Owner-only account management: create logins, reset PINs, change roles,
 // switch logins off and on. Runs on Supabase with the service-role key, which
 // never reaches the app. Every request must carry the owner's own session.
+//
+// Someone can also be added without a login: they can be picked for bills and
+// bookings, but nobody can log in as them until an owner sets a PIN. That is the
+// only kind of person the open app's shared Guest may add or change.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -39,16 +43,28 @@ Deno.serve(async (req) => {
     const { data: caller } = await admin.from('profiles').select('is_owner, active').eq('id', auth.user.id).maybeSingle();
     if (!caller?.is_owner || !caller.active) return json({ error: 'Not allowed.' }, 403);
 
-    // The open app's shared Guest must not be able to change real logins or PINs.
-    if (auth.user.app_metadata?.guest === true) return json({ error: 'Not available in the open test app.' }, 403);
+    const guest = auth.user.app_metadata?.guest === true;
 
     const body = await req.json();
+
+    /** Added without a login. The mark is server-only, so nobody can put it on a real login. */
+    const withoutLogin = async (id: unknown) => {
+      const { data } = await admin.auth.admin.getUserById(String(id));
+      return data.user?.app_metadata?.no_login === true;
+    };
+    // The open app's shared Guest must not be able to make or change real logins or PINs.
+    if (guest) {
+      if (body.action !== 'create' && body.action !== 'update') return json({ error: 'PINs cannot be set while the app is open without a login.' }, 403);
+      if (body.is_owner) return json({ error: 'An owner cannot be added while the app is open without a login.' }, 403);
+      if (body.action === 'update' && !(await withoutLogin(body.user_id))) return json({ error: 'This person has a real login, so they cannot be changed while the app is open without a login.' }, 403);
+    }
 
     switch (body.action) {
       case 'create': {
         const { username, pin, display_name, is_owner, is_trainer, is_staff, language, phone } = body;
         if (!usernameOk(username)) throw new Refusal('Username must be 3 to 20 small letters or numbers.');
-        if (!pinOk(pin)) throw new Refusal('PIN must be at least 6 digits.');
+        const noLogin = guest || body.no_login === true;
+        if (!noLogin && !pinOk(pin)) throw new Refusal('PIN must be at least 6 digits.');
         if (typeof display_name !== 'string' || !display_name.trim()) throw new Refusal('Please enter a name.');
         if (!is_owner && !is_trainer && !is_staff) throw new Refusal('Choose at least one role.');
 
@@ -56,7 +72,9 @@ Deno.serve(async (req) => {
         if (taken) throw new Refusal('That username is already taken.');
 
         const { data: created, error } = await admin.auth.admin.createUser({
-          email: `${username}@${LOGIN_DOMAIN}`, password: pin, email_confirm: true, user_metadata: { username },
+          email: `${username}@${LOGIN_DOMAIN}`, email_confirm: true, user_metadata: { username },
+          // Without a login: a password nobody knows, and switched off until an owner sets a PIN.
+          ...(noLogin ? { password: crypto.randomUUID(), ban_duration: BANNED_FOREVER, app_metadata: { no_login: true } } : { password: pin }),
         });
         if (error || !created.user) throw new Refusal(error?.message ?? 'Could not create the login.');
 
@@ -69,13 +87,18 @@ Deno.serve(async (req) => {
           await admin.auth.admin.deleteUser(created.user.id);
           throw new Refusal(pErr.message);
         }
-        return json({ id: created.user.id });
+        return json({ id: created.user.id, no_login: noLogin });
       }
 
       case 'reset_pin': {
         const { user_id, pin } = body;
         if (!pinOk(pin)) throw new Refusal('PIN must be at least 6 digits.');
-        const { error } = await admin.auth.admin.updateUserById(user_id, { password: pin });
+        // Their first PIN is what gives them a login, unless they are switched off.
+        const first = await withoutLogin(user_id);
+        const { data: who } = await admin.from('profiles').select('active').eq('id', user_id).maybeSingle();
+        const { error } = await admin.auth.admin.updateUserById(user_id, {
+          password: pin, ...(first && { app_metadata: { no_login: false }, ban_duration: who?.active ? 'none' : BANNED_FOREVER }),
+        });
         if (error) throw new Refusal(error.message);
         return json({ ok: true });
       }
@@ -93,7 +116,7 @@ Deno.serve(async (req) => {
         if (phone !== undefined) patch.phone = phone || null;
         const { error } = await admin.from('profiles').update(patch).eq('id', user_id);
         if (error) throw new Refusal(error.message);
-        if (typeof active === 'boolean') {
+        if (typeof active === 'boolean' && !(await withoutLogin(user_id))) {
           // A switched-off login can't refresh its session on any phone.
           const { error: banErr } = await admin.auth.admin.updateUserById(user_id, {
             ban_duration: active ? 'none' : BANNED_FOREVER,

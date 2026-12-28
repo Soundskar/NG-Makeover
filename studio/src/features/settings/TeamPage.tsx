@@ -4,20 +4,9 @@ import { useState } from 'react';
 import { useMe, useTeam } from '../../auth/auth';
 import { Choices, ErrorBox, Field, Initials, Loaded, Page, PhoneInput, Sheet, TopBar, useToast } from '../../components/ui';
 import { useI18n, type TFn } from '../../i18n/i18n';
-import { supabase } from '../../lib/supabase';
 import type { Lang, Profile } from '../../lib/types';
 import { waShareLink } from '../../lib/whatsapp';
-
-async function manage(body: Record<string, unknown>): Promise<unknown> {
-  const { data, error } = await supabase.functions.invoke('manage-staff', { body });
-  if (error) {
-    // The function explains refusals in its JSON body.
-    const ctx = (error as { context?: Response }).context;
-    const msg = ctx ? ((await ctx.json().catch(() => null)) as { error?: string } | null)?.error : null;
-    throw new Error(msg ?? error.message);
-  }
-  return data;
-}
+import { manage } from './team';
 
 const randomPin = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 900000));
 
@@ -86,6 +75,7 @@ function RoleChecks({ roles, onChange }: {
 function AddSheet({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
+  const toast = useToast();
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [touched, setTouched] = useState(false);
@@ -101,8 +91,14 @@ function AddSheet({ onClose }: { onClose: () => void }) {
 
   const m = useMutation({
     mutationFn: () => manage({ action: 'create', username: user, pin, display_name: name, language, phone, ...roles }),
-    onSuccess: () => {
+    onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['team'] });
+      // While the app is open to everyone, people are added without a login, so there is no PIN to pass on.
+      if ((r as { no_login?: boolean }).no_login) {
+        toast({ kind: 'success', text: t('team_added_no_login') });
+        onClose();
+        return;
+      }
       setDone(true);
     },
   });

@@ -7,6 +7,8 @@ import type { Booking, Service, Settings } from '../../lib/types';
 import { formatPhone, normalizePhone, waLink } from '../../lib/whatsapp';
 import { overlaps } from '../bookings/data';
 import { birthdayMessage, bookingMessage, reviewMessage } from '../clients/data';
+import { saveBackup } from '../settings/backup';
+import { manage } from '../settings/team';
 import { needsPrice, priceLabel } from '../salon/data';
 import { dueMessage, type DueClient, type DueService } from '../salon/due';
 import { reminderMessage } from '../students/messages';
@@ -32,7 +34,7 @@ export interface Plan {
   /** A WhatsApp message. Phones only open it from a tap, and she sends it there herself. */
   link?: string;
 }
-export interface Ctx { t: TFn; lang: Lang; me: string; go: (path: string) => void }
+export interface Ctx { t: TFn; lang: Lang; me: string; go: (path: string) => void; setLang: (lang: Lang) => void }
 
 /** Something is missing or unclear, and the assistant should ask her. */
 export class Ask extends Error {}
@@ -915,23 +917,62 @@ async function studioSettings(a: Row, c: Ctx): Promise<Plan> {
   };
 }
 
-/** Names and phone numbers only. New logins, PINs and who may see what stay on the Team screen. */
+/** Adding someone here gives no login: an owner sets their first PIN on the Team screen, so no PIN is ever said aloud. */
 async function teamMember(a: Row, c: Ctx): Promise<Plan> {
-  const p = person(need(str(a.name), 'Ask her who.'), await people(), c.me);
-  const name = str(a.new_name);
+  const what = oneOf(a.do, ['add', 'change', 'stop', 'bring_back'], 'What should be done?');
+  const team = await people();
+  const jobs = [...new Set(list(a.jobs).map((j) => oneOf(j, ['salon_staff', 'trainer', 'owner'], 'What work do they do?')))];
+  const roles = { is_staff: jobs.includes('salon_staff'), is_trainer: jobs.includes('trainer'), is_owner: jobs.includes('owner') };
+  const jobText = (r: Row) => [r.is_owner && c.t('role_owner'), r.is_trainer && c.t('role_trainer'), r.is_staff && c.t('role_staff')].filter(Boolean).join(', ');
   const phone = phoneOf(a.phone);
-  if (!name && !phone) throw new Ask('Only the name and phone can be changed by voice. For logins, PINs and roles, open the "team" screen for her.');
+
+  if (what === 'add') {
+    const name = need(str(a.name), 'Ask her the new person\'s name.');
+    const word = plainWords(name)[0] ?? '';
+    if (!/^[a-z0-9]+$/.test(word)) throw new Ask('Send the name in English letters.');
+    if (!jobs.length) throw new Ask('Ask her what work they will do: salon work, teaching in the academy, or both.');
+    const same = team.find((p) => plainWords(p.display_name).join(' ') === plainWords(name).join(' '));
+    if (same) throw new Ask(`${same.display_name} is already on the team${same.active ? '' : ', but switched off. Use bring_back'}. If this is someone else, ask her for the full name.`);
+    const taken = new Set(team.map((p) => p.username));
+    const base = word.slice(0, 16).padEnd(3, '0');
+    let username = base;
+    for (let n = 2; taken.has(username); n++) username = `${base}${n}`;
+    return {
+      title: 'do_team_add', lines: [name, jobText(roles), ...(phone ? [formatPhone(phone)] : [])],
+      run: async () => {
+        await manage({ action: 'create', no_login: true, username, display_name: name, phone, language: 'hi', ...roles });
+        return { saved: true, note: 'They can be picked for bills and bookings now. They have no login of their own yet.' };
+      },
+    };
+  }
+
+  const p = person(need(str(a.name), 'Ask her who.'), team, c.me);
+  if (what === 'stop' || what === 'bring_back') {
+    const active = what === 'bring_back';
+    if (p.active === active) throw new Ask(`${p.display_name} is already ${active ? 'working in the app' : 'switched off'}.`);
+    return {
+      title: active ? 'do_team_back' : 'do_team_stop', lines: [p.display_name],
+      careful: active ? [] : ['They can no longer be picked for new work, and their login stops. Their old bills stay.'], yes: active ? [] : ['hata', 'हटा', 'band', 'बंद'],
+      run: async () => { await manage({ action: 'update', user_id: p.id, active }); return { saved: true }; },
+    };
+  }
+  const name = str(a.new_name);
+  if (!name && !phone && !jobs.length) throw new Ask('Ask her what to change: the name, the phone, or the work they do. A PIN is set on the "team" screen, so it is never said aloud.');
   return {
-    title: 'do_team_change', lines: [name ? `${p.display_name} → ${name}` : p.display_name, ...(phone ? [formatPhone(phone)] : [])],
+    title: 'do_team_change',
+    lines: [name ? `${p.display_name} → ${name}` : p.display_name, ...(phone ? [formatPhone(phone)] : []), ...(jobs.length ? [`${jobText(p)} → ${jobText(roles)}`] : [])],
     run: async () => {
-      const { error } = await supabase.functions.invoke('manage-staff', { body: { action: 'update', user_id: p.id, ...(name && { display_name: name }), ...(phone && { phone }) } });
-      if (error) {
-        const ctx = (error as { context?: Response }).context;
-        throw new Error((ctx && ((await ctx.json().catch(() => null)) as Row | null)?.error) || error.message);
-      }
+      await manage({ action: 'update', user_id: p.id, ...(name && { display_name: name }), ...(phone && { phone }), ...(jobs.length && roles) });
       return { saved: true };
     },
   };
+}
+
+async function thisApp(a: Row, c: Ctx): Promise<Plan> {
+  const what = oneOf(a.do, ['backup', 'language'], 'What should be done?');
+  if (what === 'backup') return { title: 'backup_title', lines: [c.t('do_backup')], run: async () => { await saveBackup(); return { saved: true, note: 'The Excel file is in the downloads of this phone.' }; } };
+  const to = oneOf(a.language, ['hindi', 'english'], 'Which language should the app be in?');
+  return { title: 'language', lines: [to === 'hindi' ? 'हिंदी' : 'English'], run: async () => { c.setLang(to === 'hindi' ? 'hi' : 'en'); return { saved: true }; } };
 }
 
 // ---------- WhatsApp and screens ----------
@@ -1021,7 +1062,7 @@ async function openScreen(a: Row, c: Ctx): Promise<Row> {
 export const ACTIONS = {
   booking, bill, udhaar_payment: udhaarPayment, close_day: closeDay, client,
   attendance, fees, admission, student, progress,
-  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, whatsapp,
+  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, whatsapp,
 } satisfies Record<string, (a: Row, c: Ctx) => Promise<Plan>>;
 
 /** A plan to say back to her, a finished answer, or a question to ask. */
