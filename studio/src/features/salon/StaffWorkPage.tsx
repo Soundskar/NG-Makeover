@@ -8,8 +8,8 @@ import { addMonths, formatMonth, monthEnd, monthStart, todayIST } from '../../li
 import { formatINR, sum } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
 import type { WorkLine } from '../../lib/types';
-import { useWorkByStaff, type StaffWork } from './data';
-import { WorkList } from './MyDayPage';
+import { doneBy, useWorkByStaff, type StaffWork } from './data';
+import { SharedWork, WorkList } from './MyDayPage';
 
 /** Owner: each person's salon work for a month — what commission will be worked out from. */
 export default function StaffWorkPage() {
@@ -58,6 +58,7 @@ export default function StaffWorkPage() {
                         <span className="sub num">
                           {t('salon_services_n', { n: r.services })}
                           {r.discount > 0 ? ` · ${t('work_discounts', { amount: formatINR(r.discount) })}` : ''}
+                          {r.shared_services > 0 ? ` · ${t('work_shared_n', { n: r.shared_services, amount: formatINR(r.shared_net) })}` : ''}
                         </span>
                       </span>
                       <Money n={r.net} className="title" />
@@ -86,13 +87,13 @@ function PersonWorkSheet({ person, name, from, to, onClose }: {
     queryKey: ['work', 'person', person.staff_id, from, to],
     queryFn: async () => {
       const rows = must(await supabase.from('visit_lines')
-        .select('service_name, list_price, price, discount, visits!inner(visit_date, voided, created_at)')
-        .eq('staff_id', person.staff_id).eq('visits.voided', false)
+        .select('service_name, list_price, price, discount, staff_id, shared_with, visits!inner(visit_date, voided, created_at)')
+        .or(`staff_id.eq.${person.staff_id},shared_with.cs.{${person.staff_id}}`).eq('visits.voided', false)
         .gte('visits.visit_date', from).lte('visits.visit_date', to)) as unknown as
-        { service_name: string; list_price: number; price: number; discount: number; visits: { visit_date: string; created_at: string } }[];
+        { service_name: string; list_price: number; price: number; discount: number; staff_id: string; shared_with: string[]; visits: { visit_date: string; created_at: string } }[];
       return rows.map((r) => ({
         day: r.visits.visit_date, service_name: r.service_name, list_price: r.list_price,
-        price: r.price, discount: r.discount, logged_at: r.visits.created_at,
+        price: r.price, discount: r.discount, logged_at: r.visits.created_at, staff_ids: doneBy(r),
       }) satisfies WorkLine).sort((a, b) => b.logged_at.localeCompare(a.logged_at));
     },
   });
@@ -112,7 +113,18 @@ function PersonWorkSheet({ person, name, from, to, onClose }: {
           </div>
           <span className="muted small">{t('salon_services_n', { n: person.services })}</span>
         </div>
-        <Loaded q={lines}>{(rows) => <WorkList lines={rows} byDay />}</Loaded>
+        <Loaded q={lines}>
+          {(rows) => {
+            const own = rows.filter((l) => l.staff_ids.length < 2);
+            const shared = rows.filter((l) => l.staff_ids.length > 1);
+            return (
+              <>
+                {own.length > 0 && <WorkList lines={own} byDay />}
+                {shared.length > 0 && <SharedWork lines={shared} byDay />}
+              </>
+            );
+          }}
+        </Loaded>
         <SheetCloseButton label={t('close')} />
       </div>
     </Sheet>

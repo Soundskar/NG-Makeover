@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle, BellRing, Cake, CalendarCheck, CalendarClock, ChevronRight, HandCoins, HardDriveDownload, Lock, PhoneCall, Plus, UserPlus, Users, UserX,
+  AlertTriangle, BellRing, Cake, CalendarCheck, CalendarClock, ChevronRight, HandCoins, HardDriveDownload, Lock, IndianRupee, PhoneCall, ReceiptIndianRupee, UserPlus, UserX,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMe } from '../../auth/auth';
-import { Greeting, Money, Page } from '../../components/ui';
+import { LanguageButton } from '../../components/LanguageButton';
+import { Greeting, Money, Page, Tile } from '../../components/ui';
 import { useI18n } from '../../i18n/i18n';
 import { addDays, daysBetween, daysUntilBirthday, formatTime, todayIST, weekdayOf } from '../../lib/dates';
 import { formatINR, sum } from '../../lib/money';
@@ -15,6 +16,7 @@ import type { Attendance } from '../../lib/types';
 import { useBookings } from '../bookings/data';
 import { useClientList } from '../clients/data';
 import { useClientsDue } from '../salon/CallbackPage';
+import { Assistant } from '../voice/Assistant';
 import { summarizeDay, useClosing, useUdhaarStatus, useVisits } from '../salon/data';
 import { useActiveEnrollments, useFeeStatus, useSettings } from '../students/data';
 
@@ -116,39 +118,46 @@ export default function HomePage() {
       text: backupDays == null ? t('alert_backup_never') : t('alert_backup', { n: backupDays }),
     });
   }
+  const [showAll, setShowAll] = useState(false);
+  const shownAlerts = showAll ? alerts : alerts.slice(0, 3);
+  const udhaarPeople = new Set((udhaar.data ?? []).filter((u) => u.outstanding > 0).map((u) => u.client_phone)).size;
   const loaded = fees.isSuccess && visits.isSuccess;
   const closedToday = holiday || weeklyOff;
 
   return (
     <Page>
-      <Greeting name={me.display_name} />
+      <Greeting name={me.display_name} action={<LanguageButton />} />
 
-      <div className="home-actions">
-        <Link to="/salon/new" className="btn btn-primary"><Plus /> {t('nav_new_entry')}</Link>
-        <Link to="/students/new" className="btn btn-secondary"><UserPlus /> {t('adm_title')}</Link>
-      </div>
+      {me.is_owner && <Assistant />}
 
-      <Link to="/salon" className="card-link hero stack" style={{ gap: 2 }}>
+      <Link to="/salon" className="card card-link stack" style={{ gap: 2 }}>
         <div className="row-between"><span className="stat-label">{t('home_salon_today')}</span><ChevronRight className="chev" /></div>
         <Money n={salon?.total ?? 0} className="stat-value" animate />
         <span className="stat-sub num">
           {salon
             ? [
               t('salon_entries', { n: salon.count }),
-              salon.cash ? `${t('cash')} ${formatINR(salon.cash)}` : null,
-              salon.upi ? `${t('upi')} ${formatINR(salon.upi)}` : null,
-              salon.card ? `${t('card')} ${formatINR(salon.card)}` : null,
               salon.udhaar ? `${t('udhaar')} ${formatINR(salon.udhaar)}` : null,
             ].filter(Boolean).join(' · ')
             : '…'}
         </span>
       </Link>
 
-      {(todayBookings.length > 0 || scheduled.length > 0 || closedToday) && (
+      {/* The daily jobs. A number on a tile means something is waiting there. */}
+      <nav className="tiles" aria-label={t('home_jobs')}>
+        <Tile to="/salon/new" tone="gold" icon={<ReceiptIndianRupee />} label={t('salon_new_bill')} />
+        <Tile to="/bookings" tone="rose" icon={<CalendarClock />} label={t('bookings_title')} badge={todayBookings.length} />
+        <Tile to="/fees" tone="green" icon={<IndianRupee />} label={t('tile_fees')} badge={overdue.length} />
+        <Tile to="/classes" tone="blue" icon={<CalendarCheck />} label={t('tile_attendance')} badge={scheduled.length - marked} />
+        <Tile to="/students/new" tone="lilac" icon={<UserPlus />} label={t('tile_new_student')} />
+        <Tile to="/salon/udhaar" tone="peach" icon={<HandCoins />} label={t('udhaar_title')} badge={udhaarPeople} />
+      </nav>
+
+      {(todayBookings.length > 0 || closedToday) && (
         <section className="stack" style={{ gap: 8 }}>
           <h2 className="section-title">{t('home_today')}</h2>
           <div className="list">
-            {todayBookings.map((b) => (
+            {todayBookings.slice(0, 3).map((b) => (
               <Link key={b.id} to={`/bookings?d=${today}`} className="list-item">
                 <strong className="num home-time">{formatTime(b.start_time, lang)}</strong>
                 <span className="grow">
@@ -158,13 +167,6 @@ export default function HomePage() {
                 <ChevronRight className="chev" />
               </Link>
             ))}
-            {scheduled.length > 0 && (
-              <Link to="/classes" className="list-item">
-                <span className="row-icon"><Users /></span>
-                <span className="grow">{t('home_classes_row', { done: marked, total: scheduled.length })}</span>
-                <ChevronRight className="chev" />
-              </Link>
-            )}
             {closedToday && <div className="list-item muted">{t('weekly_off_today')}</div>}
           </div>
         </section>
@@ -174,13 +176,18 @@ export default function HomePage() {
         <h2 className="section-title">{t('home_attention')}</h2>
         {alerts.length > 0 ? (
           <div className="list">
-            {alerts.map((a) => (
+            {shownAlerts.map((a) => (
               <Link key={a.key} to={a.to} className="list-item">
                 <span className={`row-icon ${a.tone}`}>{a.icon}</span>
                 <span className="grow">{a.text}</span>
                 <ChevronRight className="chev" />
               </Link>
             ))}
+            {alerts.length > shownAlerts.length && (
+              <button className="list-item" onClick={() => setShowAll(true)}>
+                <span className="grow title center">{t('home_show_all', { n: alerts.length })}</span>
+              </button>
+            )}
           </div>
         ) : loaded && <p className="muted" style={{ padding: '0 2px' }}>{t('home_all_clear')}</p>}
       </section>

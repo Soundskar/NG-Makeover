@@ -3,6 +3,7 @@ import { CalendarOff, CheckCheck, ChevronLeft, ChevronRight, UserPlus } from 'lu
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMe } from '../../auth/auth';
+import { LanguageButton } from '../../components/LanguageButton';
 import { Empty, ErrorBox, Greeting, Loaded, Page, SearchInput, Sheet, TopBar } from '../../components/ui';
 import { useI18n } from '../../i18n/i18n';
 import { addDays, formatDate, formatTime, formatWeekday, todayIST, weekdayOf } from '../../lib/dates';
@@ -63,7 +64,7 @@ export default function ClassesPage() {
       <TopBar title={day === today ? t('classes_title') : t('nav_classes')} />
       <Page>
         {/* Trainers start their day here. */}
-        {!me.is_owner && day === today && <Greeting name={me.display_name} />}
+        {!me.is_owner && day === today && <Greeting name={me.display_name} action={<LanguageButton />} />}
         <div className="row-between">
           <button className="icon-btn" aria-label={t('prev_day')} onClick={() => setDay(addDays(day, -1))}><ChevronLeft /></button>
           <div className="center">

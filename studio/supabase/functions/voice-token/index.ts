@@ -3,10 +3,10 @@
 // one conversation, must be used within a minute, and stops working after ten.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { MODEL, setup } from './setup.ts';
+import { assistantSetup, MODEL, setup } from './setup.ts';
 
-// While the voice screen is only practice, it works without a login. Set this to
-// false, and deploy again, before a paid Gemini key or real client messages go in.
+// The practice screen works without a login; the assistant on Home never does. Set
+// this to false, and deploy again, before a paid Gemini key or real client messages go in.
 const OPEN_FOR_TESTING = true;
 // Without a login, anyone with the link could use up the Gemini quota, so cap it.
 const OPEN_PASSES_PER_HOUR = 30;
@@ -29,7 +29,9 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Not allowed.' }, 405);
 
   try {
-    if (OPEN_FOR_TESTING) {
+    const { mode } = await req.json().catch(() => ({})) as { mode?: string };
+    const assistant = mode === 'assistant';
+    if (OPEN_FOR_TESTING && !assistant) {
       const hourAgo = Date.now() - 3_600_000;
       recent = recent.filter((t) => t > hourAgo);
       if (recent.length >= OPEN_PASSES_PER_HOUR) return json({ error: 'The voice assistant is busy. Try again in a while.' }, 429);
@@ -58,7 +60,7 @@ Deno.serve(async (req) => {
         newSessionExpireTime: inMinutes(1),
         expireTime: inMinutes(10),
         // No fieldMask: everything in setup is locked, the phone can't override it.
-        bidiGenerateContentSetup: setup,
+        bidiGenerateContentSetup: assistant ? assistantSetup : setup,
       }),
     });
     if (!res.ok) {

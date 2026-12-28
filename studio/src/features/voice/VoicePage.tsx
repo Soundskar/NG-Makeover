@@ -35,14 +35,17 @@ export default function VoicePage() {
     setHeard('');
     setDraft(null);
     const a = new VoiceAgent({
-      enquiries: () => list.current,
       onState: setState,
       onHeard: setHeard,
-      onDraft: setDraft,
-      send: async (d) => {
-        send(d);
-        return true;
+      practice: {
+        enquiries: () => list.current,
+        onDraft: setDraft,
+        send: async (d) => {
+          send(d);
+          return true;
+        },
       },
+      opening: '(From the app: she just opened the assistant. Greet her in a few words and tell her about new enquiries.)',
       onEnd: (problem, error) => {
         agent.current = null;
         if (problem === 'mic') toast({ text: t('voice_err_mic'), kind: 'error' });

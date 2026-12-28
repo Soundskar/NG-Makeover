@@ -6,12 +6,21 @@ export type VoiceState = 'off' | 'connecting' | 'listening' | 'thinking' | 'spea
 export type VoiceProblem = 'mic' | 'connection' | 'quiet';
 
 export interface VoiceHooks {
-  enquiries: () => Enquiry[];
   onState: (s: VoiceState) => void;
   onHeard: (text: string) => void;
-  onDraft: (d: Draft) => void;
-  /** Sends the draft. Returns true only once it has really gone. */
-  send: (d: Draft) => Promise<boolean>;
+  /** What the assistant is saying, in words. */
+  onSaid?: (text: string) => void;
+  /** The practice screen: made-up messages to answer. */
+  practice?: {
+    enquiries: () => Enquiry[];
+    onDraft: (d: Draft) => void;
+    /** Sends the draft. Returns true only once it has really gone. */
+    send: (d: Draft) => Promise<boolean>;
+  };
+  /** The assistant on Home: answers one look_up. */
+  lookUp?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  /** The first thing the app tells the assistant. */
+  opening: string;
   onEnd: (problem: VoiceProblem | null, error?: unknown) => void;
 }
 
@@ -33,8 +42,8 @@ const SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativel
 const QUIET_MS = 60_000;
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
-async function getPass(): Promise<{ token: string; model: string }> {
-  const { data, error } = await supabase.functions.invoke('voice-token', { body: {} });
+async function getPass(mode: 'assistant' | 'practice'): Promise<{ token: string; model: string }> {
+  const { data, error } = await supabase.functions.invoke('voice-token', { body: { mode } });
   if (error) {
     const ctx = (error as { context?: Response }).context;
     const msg = ctx instanceof Response ? ((await ctx.json().catch(() => null)) as { error?: string } | null)?.error : null;
@@ -61,6 +70,7 @@ export class VoiceAgent {
   private drafts = 0;
   private talking = false;
   private heard = '';
+  private said = '';
   private lastActivity = 0;
   private quietTimer = 0;
   private state: VoiceState = 'off';
@@ -83,7 +93,7 @@ export class VoiceAgent {
         return;
       }
       if (this.ended) return this.release();
-      const [pass] = await Promise.all([getPass(), this.ctx.audioWorklet.addModule('/mic-worklet.js')]);
+      const [pass] = await Promise.all([getPass(this.hooks.lookUp ? 'assistant' : 'practice'), this.ctx.audioWorklet.addModule('/mic-worklet.js')]);
       if (this.ended) return this.release();
       this.connect(pass);
     } catch (e) {
@@ -138,7 +148,7 @@ export class VoiceAgent {
       if (Date.now() - this.lastActivity > QUIET_MS) this.end('quiet');
     }, 250);
     this.setState('listening');
-    this.say('(From the app: she just opened the assistant. Greet her in a few words and tell her about new enquiries.)');
+    this.say(this.hooks.opening);
   }
 
   private receive(m: ServerMessage): void {
@@ -158,6 +168,11 @@ export class VoiceAgent {
         this.gate.herWords(c.inputTranscription.text);
         this.hooks.onHeard(this.heard.trim());
       }
+      if (c.outputTranscription?.text) {
+        this.said += c.outputTranscription.text;
+        this.hooks.onSaid?.(this.said.trim());
+      }
+      if (c.turnComplete || c.interrupted) this.said = '';
       for (const p of c.modelTurn?.parts ?? []) {
         if (p.inlineData?.data) this.play(p.inlineData.data);
       }
@@ -166,7 +181,10 @@ export class VoiceAgent {
     }
 
     for (const call of m.toolCall?.functionCalls ?? []) {
-      void this.run(call.name, call.args ?? {}).then((output) => {
+      void this.run(call.name, call.args ?? {}).catch((e: unknown) => {
+        console.error('Voice look-up failed', call.name, e);
+        return { error: 'The app could not get this just now. Tell her, and do not guess.' };
+      }).then((output) => {
         this.write({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { output } }] } });
       });
     }
@@ -174,16 +192,26 @@ export class VoiceAgent {
 
   private async run(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     this.lastActivity = Date.now();
+    if (this.hooks.lookUp) {
+      if (name !== 'look_up') return { error: 'Unknown tool.' };
+      if (this.state === 'listening') this.setState('thinking');
+      const answer = await this.hooks.lookUp(args);
+      this.lastActivity = Date.now();
+      return answer;
+    }
+    const practice = this.hooks.practice;
+    if (!practice) return { error: 'Unknown tool.' };
+
     if (name === 'list_enquiries') {
       return {
-        enquiries: this.hooks.enquiries().map((q) => ({
+        enquiries: practice.enquiries().map((q) => ({
           id: q.id, name: q.name, message: q.message, status: q.reply ? 'replied' : 'new',
         })),
       };
     }
 
     if (name === 'show_draft') {
-      const enquiry = this.hooks.enquiries().find((q) => q.id === args.enquiry_id);
+      const enquiry = practice.enquiries().find((q) => q.id === args.enquiry_id);
       const english = String(args.english ?? '').trim();
       const hindi = String(args.hindi ?? '').trim();
       if (!enquiry) return { error: 'No enquiry with that id. Call list_enquiries.' };
@@ -193,7 +221,7 @@ export class VoiceAgent {
       this.draft = draft;
       this.gate.newDraft(draft.id);
       this.talking = false; // whatever it says next counts as reading out this draft
-      this.hooks.onDraft(draft);
+      practice.onDraft(draft);
       return { draft_id: draft.id, shown: true, next: 'Tell her in Hindi what will be sent, then ask: Bhej doon?' };
     }
 
@@ -206,7 +234,7 @@ export class VoiceAgent {
       if (this.ended || this.draft !== draft) return { sent: false, error: 'The draft changed.' };
       if (!this.gate.allows(draft.id)) return { sent: false, error: 'Not confirmed. The app did not hear a clear yes. Ask her again: Bhej doon?' };
       this.dropDraft();
-      const sent = await this.hooks.send(draft);
+      const sent = await practice.send(draft);
       return sent ? { sent: true } : { sent: false, error: 'It could not be sent. Tell her.' };
     }
 

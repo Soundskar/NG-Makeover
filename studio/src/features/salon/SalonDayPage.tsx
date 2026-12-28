@@ -1,7 +1,7 @@
-import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Contact, HandCoins, Lock, PhoneCall, Plus, Share2 } from 'lucide-react';
+import { AlertTriangle, BarChart3, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Contact, HandCoins, Lock, PhoneCall, ReceiptIndianRupee, Share2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTeamNames } from '../../auth/auth';
-import { Empty, Loaded, Money, Page, TopBar } from '../../components/ui';
+import { Empty, Loaded, Money, Page, Tile, TopBar } from '../../components/ui';
 import { useI18n, type TFn } from '../../i18n/i18n';
 import { addDays, formatDate, formatTime, formatWeekday, todayIST } from '../../lib/dates';
 import { formatINR, sum } from '../../lib/money';
@@ -37,11 +37,7 @@ export default function SalonDayPage() {
 
   return (
     <>
-      <TopBar title={t('nav_salon')} actions={
-        <Link className="icon-btn" to={day === today ? '/salon/new' : `/salon/new?date=${day}`} aria-label={t('nav_new_entry')}>
-          <Plus />
-        </Link>
-      } />
+      <TopBar title={t('nav_salon')} />
       <Page>
         <div className="row-between">
           <button className="icon-btn" aria-label={t('prev_day')} onClick={() => go(addDays(day, -1))}><ChevronLeft /></button>
@@ -54,6 +50,10 @@ export default function SalonDayPage() {
             <ChevronRight />
           </button>
         </div>
+
+        <Link to={day === today ? '/salon/new' : `/salon/new?date=${day}`} className="btn btn-gold btn-lg btn-block">
+          <ReceiptIndianRupee /> {t('salon_new_bill')}
+        </Link>
 
         <Loaded q={visits}>
           {(all) => {
@@ -88,64 +88,23 @@ export default function SalonDayPage() {
                     <ChevronRight />
                   </Link>
                 ) : s.count > 0 && (
-                  <Link to={`/salon/close?day=${day}`} className="btn btn-primary btn-block">
+                  <Link to={`/salon/close?day=${day}`} className="btn btn-secondary btn-block">
                     <Lock /> {t('close_title')}
                   </Link>
                 )}
 
-                {/* The rest of the salon, one row each, with a number only where there is one. */}
-                <div className="list">
-                  <Link to={`/bookings?d=${day}`} className="list-item">
-                    <span className="row-icon info"><CalendarDays /></span>
-                    <span className="grow">
-                      <span className="title" style={{ display: 'block' }}>{t('bookings_title')}</span>
-                      <span className="sub num">
-                        {dayBookings[0]
-                          ? `${t('bookings_n', { n: dayBookings.length })} · ${t('bookings_next', { time: formatTime(dayBookings[0].start_time, lang) })}`
-                          : t('bookings_add')}
-                      </span>
-                    </span>
-                    <ChevronRight className="chev" />
-                  </Link>
-                  <Link to="/salon/udhaar" className="list-item">
-                    <span className={`row-icon ${owedTotal ? 'warning' : ''}`}><HandCoins /></span>
-                    <span className="grow">
-                      <span className="title" style={{ display: 'block' }}>{t('udhaar_title')}</span>
-                      <span className="sub num">
-                        {owedTotal ? `${formatINR(owedTotal)} · ${t('udhaar_clients', { n: owedClients })}` : t('udhaar_none')}
-                      </span>
-                    </span>
-                    <ChevronRight className="chev" />
-                  </Link>
-                  {dueCount > 0 && (
-                    <Link to="/salon/callback" className="list-item">
-                      <span className="row-icon info"><PhoneCall /></span>
-                      <span className="grow">
-                        <span className="title" style={{ display: 'block' }}>{t('callback_title')}</span>
-                        <span className="sub">{t('callback_alert', { n: dueCount })}</span>
-                      </span>
-                      <ChevronRight className="chev" />
-                    </Link>
-                  )}
-                  <Link to="/clients" className="list-item">
-                    <span className="row-icon"><Contact /></span>
-                    <span className="grow">
-                      <span className="title" style={{ display: 'block' }}>{t('clients_title')}</span>
-                      <span className="sub">{t('clients_short')}</span>
-                    </span>
-                    <ChevronRight className="chev" />
-                  </Link>
-                  <Link to="/salon/work" className="list-item">
-                    <span className="row-icon"><BarChart3 /></span>
-                    <span className="grow">
-                      <span className="title" style={{ display: 'block' }}>{t('work_title')}</span>
-                      <span className="sub">{t('work_short')}</span>
-                    </span>
-                    <ChevronRight className="chev" />
-                  </Link>
-                </div>
+                {/* The rest of the salon as pictures, with a number only where something is waiting. */}
+                <nav className="tiles" aria-label={t('nav_salon')}>
+                  <Tile to={`/bookings?d=${day}`} tone="rose" icon={<CalendarClock />} label={t('bookings_title')} badge={dayBookings.length}
+                    sub={dayBookings[0] ? t('bookings_next', { time: formatTime(dayBookings[0].start_time, lang) }) : undefined} />
+                  <Tile to="/salon/udhaar" tone="peach" icon={<HandCoins />} label={t('udhaar_title')} badge={owedClients}
+                    sub={owedTotal ? formatINR(owedTotal) : undefined} />
+                  <Tile to="/salon/callback" tone="blue" icon={<PhoneCall />} label={t('tile_callback')} badge={dueCount} />
+                  <Tile to="/clients" tone="lilac" icon={<Contact />} label={t('clients_title')} />
+                  <Tile to="/salon/work" tone="green" icon={<BarChart3 />} label={t('work_title')} />
+                </nav>
 
-                {s.byStaff.size > 0 && (
+                {(s.byStaff.size > 0 || s.shared.services > 0) && (
                   <section className="stack">
                     <h2 className="section-title">{t('salon_by_staff')}</h2>
                     <div className="list">
@@ -158,6 +117,15 @@ export default function SalonDayPage() {
                           </span>
                         </div>
                       ))}
+                      {s.shared.services > 0 && (
+                        <div className="list-item">
+                          <span className="grow title">{t('work_shared')}</span>
+                          <span className="end">
+                            <Money n={s.shared.amount} className="title" />
+                            <div className="sub">{t('salon_services_n', { n: s.shared.services })}</div>
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </section>
                 )}
@@ -207,6 +175,7 @@ function summaryText(day: string, s: DaySummary, nameOf: (id: string) => string,
     '',
     ...[...s.byStaff.entries()].sort((a, b) => b[1].amount - a[1].amount)
       .map(([id, x]) => `${nameOf(id)}: ${formatINR(x.amount)} (${x.services})`),
+    s.shared.services ? `${t('work_shared')}: ${formatINR(s.shared.amount)} (${s.shared.services})` : null,
   ];
   return lines.filter((l) => l != null).join('\n');
 }

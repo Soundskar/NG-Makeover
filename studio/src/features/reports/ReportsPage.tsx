@@ -23,6 +23,8 @@ export interface Report {
   by_hour: { hour: number; visits: number; amount: number }[];
   top_services: { name: string; count: number; amount: number }[];
   by_staff: { staff_id: string; count: number; amount: number }[];
+  /** Services done by two or more people, left out of by_staff. */
+  shared?: { count: number; amount: number };
   fees: { collected: number; payments: number };
   admissions: number;
   attendance: { present: number; absent: number; leave: number };
@@ -169,10 +171,13 @@ export default function ReportsPage() {
                   </ReportCard>
                 )}
 
-                {r.by_staff.length > 0 && (
+                {(r.by_staff.length > 0 || !!r.shared?.count) && (
                   <ReportCard title={t('rep_staff')} link={{ to: '/salon/work', label: t('rep_more') }}>
-                    <BarList rows={r.by_staff.map((s) => ({
-                      key: s.staff_id, label: nameOf(s.staff_id), value: s.amount, valueText: formatINR(s.amount),
+                    <BarList rows={[
+                      ...r.by_staff.map((s) => ({ key: s.staff_id, label: nameOf(s.staff_id), ...s })),
+                      ...(r.shared?.count ? [{ key: 'shared', label: t('work_shared'), ...r.shared }] : []),
+                    ].map((s) => ({
+                      key: s.key, label: s.label, value: s.amount, valueText: formatINR(s.amount),
                       sub: t('salon_services_n', { n: s.count }),
                     }))} />
                   </ReportCard>
@@ -340,7 +345,10 @@ async function downloadReport(r: Report, p: Period, title: string, nameOf: (id: 
       })),
     },
     { name: t('rep_top_services'), rows: r.top_services.map((s) => ({ [t('name')]: s.name, [t('rep_services')]: s.count, [t('amount')]: s.amount })) },
-    { name: t('rep_staff'), rows: r.by_staff.map((s) => ({ [t('name')]: nameOf(s.staff_id), [t('rep_services')]: s.count, [t('amount')]: s.amount })) },
+    { name: t('rep_staff'), rows: [
+      ...r.by_staff.map((s) => ({ name: nameOf(s.staff_id), ...s })),
+      ...(r.shared?.count ? [{ name: t('work_shared'), ...r.shared }] : []),
+    ].map((s) => ({ [t('name')]: s.name, [t('rep_services')]: s.count, [t('amount')]: s.amount })) },
     { name: t('rep_by_hour'), rows: r.by_hour.map((h) => ({ [t('rep_hour')]: hourLabel(h.hour, lang), [t('rep_clients')]: h.visits, [t('amount')]: h.amount })) },
   ]);
 }

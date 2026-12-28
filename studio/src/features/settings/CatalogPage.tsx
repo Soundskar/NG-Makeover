@@ -6,7 +6,7 @@ import { useI18n } from '../../i18n/i18n';
 import { must, supabase } from '../../lib/supabase';
 import { nameOf, type Service, type ServiceCategory } from '../../lib/types';
 import { priceLabel, useServiceCatalog } from '../salon/data';
-import { iconFor, ServiceIcon } from '../../components/ServiceIcon';
+import { iconFor, picturesHelp, ServiceIcon } from '../../components/ServiceIcon';
 
 /** Owner: salon services and prices. Changes apply to new entries only. */
 export default function CatalogPage() {
@@ -36,7 +36,7 @@ export default function CatalogPage() {
                 <div className="list">
                   {list.map((s) => (
                     <button key={s.id} className="list-item" onClick={() => setEditing(s)} style={{ opacity: s.active ? 1 : 0.55 }}>
-                      <span className="row-icon"><ServiceIcon name={iconFor(s.name_en)} size={18} /></span>
+                      {picturesHelp(list) && <span className="row-icon"><ServiceIcon name={iconFor(s.name_en)} size={22} /></span>}
                       <span className="grow">
                         <span className="title" style={{ display: 'block', fontWeight: 500 }}>{nameOf(s, lang)}</span>
                         {(s.rebook_days != null || !s.active) && (

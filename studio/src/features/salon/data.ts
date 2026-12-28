@@ -6,8 +6,9 @@ import type {
 } from '../../lib/types';
 import { normalizePhone } from '../../lib/whatsapp';
 
-export function useServiceCatalog(includeHidden = false) {
+export function useServiceCatalog(includeHidden = false, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['catalog', includeHidden],
     queryFn: async () => {
       let cq = supabase.from('service_categories').select('*').order('sort');
@@ -107,6 +108,9 @@ export interface StaffWork {
   charged: number;
   discount: number;
   net: number;
+  /** Done with someone else: the full value, never counted for commission. */
+  shared_services: number;
+  shared_net: number;
 }
 
 /** Owner: everyone's work over a period, one row per person. */
@@ -117,6 +121,7 @@ export function useWorkByStaff(from: string, to: string) {
       .map((r) => ({
         staff_id: String(r.staff_id), services: Number(r.services), menu_value: Number(r.menu_value),
         charged: Number(r.charged), discount: Number(r.discount), net: Number(r.net),
+        shared_services: Number(r.shared_services), shared_net: Number(r.shared_net),
       }) satisfies StaffWork)
       .sort((a, b) => b.net - a.net),
   });
@@ -146,10 +151,15 @@ export interface DaySummary {
   count: number;
   /** Work per person: what their services were charged at, after their share of discounts. */
   byStaff: Map<string, { amount: number; services: number }>;
+  /** Services done by two or more people, kept apart from byStaff. */
+  shared: { amount: number; services: number };
 }
 
+/** Everyone who did a service, the first person first. */
+export const doneBy = (l: { staff_id: string; shared_with?: string[] | null }) => [l.staff_id, ...(l.shared_with ?? [])];
+
 export function summarizeDay(visits: VisitWithLines[]): DaySummary {
-  const s: DaySummary = { total: 0, cash: 0, upi: 0, card: 0, udhaar: 0, discount: 0, count: 0, byStaff: new Map() };
+  const s: DaySummary = { total: 0, cash: 0, upi: 0, card: 0, udhaar: 0, discount: 0, count: 0, byStaff: new Map(), shared: { amount: 0, services: 0 } };
   for (const v of visits) {
     if (v.voided) continue;
     s.total += v.total;
@@ -160,6 +170,11 @@ export function summarizeDay(visits: VisitWithLines[]): DaySummary {
     s.discount += v.discount ?? 0;
     s.count += 1;
     for (const l of v.visit_lines) {
+      if (l.shared_with?.length) {
+        s.shared.amount += l.price - (l.discount ?? 0);
+        s.shared.services += 1;
+        continue;
+      }
       const cur = s.byStaff.get(l.staff_id) ?? { amount: 0, services: 0 };
       cur.amount += l.price - (l.discount ?? 0);
       cur.services += 1;

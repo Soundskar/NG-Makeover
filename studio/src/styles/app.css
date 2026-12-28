@@ -1,42 +1,42 @@
 /* ============================================================
-   NG Studio. Built for one main user: Namita, on her phone.
-   Rules: big readable text, black for every action, status colours
-   only for paid / due / overdue (always with a word, never colour alone),
-   tap targets of 52px or more, one task per screen.
+   NG Studio. Built for Namita and her staff, on their phones. They are
+   not technical and don't read much, so pictures and colour do the work:
+   one job per screen, one or two words per button, big tap targets.
 
-   Look: bright and plain, like Uber. White paper, black ink, grey fills,
-   no shadows. Pink is the one accent and is used sparingly: the label on
-   the big black number card (with the studio's chikan flower), the active
-   tab, picked items, progress, links and focus rings.
-   Motion is short and quiet: it confirms a tap or shows where something
-   went, and switches off for people who ask their phone for less motion.
+   Look: a warm boutique. Cream paper, plum for every main action,
+   marigold for the most-used job. Each job keeps its own tile colour
+   everywhere, so it is recognised before it is read. Status colours
+   (paid / due / overdue) always come with a word or number.
+   Always light, whatever the phone's setting: one look to learn.
+   Motion is short and quiet, and off for people who ask for less.
    ============================================================ */
 
 :root {
-  /* paper, fog, hairline */
-  --bg: #FFFFFF;
+  /* cream, sand, hairline */
+  --bg: #FFF6EC;
   --surface: #FFFFFF;
-  --surface-2: #F3F3F3;
-  --border: #E6E6E6;
-  --text: #000000;
-  --text-2: #5E5E5E;
+  --surface-2: #F9EADB;
+  --border: #EFDCCB;
+  --field: #D9B8A4; /* outline of anything you type in */
+  --text: #3B1026;
+  --text-2: #754757;
 
-  /* Actions are black. */
-  --primary: #000000;
-  --primary-press: #333333;
-  --primary-soft: #F3F3F3;
+  /* Actions are plum. */
+  --primary: #7A1F48;
+  --primary-press: #5F1537;
+  --primary-soft: #F9EADB;
   --on-primary: #FFFFFF;
 
-  /* The pink accent: --accent for fills and marks (black text on it, 6.3:1),
-     --accent-ink for pink text on white (5.9:1). */
-  --accent: #FF3D8B;
-  --accent-ink: #C2185B;
-  --accent-soft: #FFE5EF;
-  --on-accent: #000000;
-  --hero-bg: #000000;
-  --hero-border: #000000;
-  /* The brand mark: black arch, white monogram. */
-  --mark: #000000;
+  /* --accent is marigold, for fills and marks with dark text on it;
+     --accent-ink is for links and coloured text on white. */
+  --accent: #F2A93B;
+  --accent-ink: #8E2453;
+  --accent-soft: #FBE0E7;
+  --on-accent: #3A2200;
+  --hero-bg: #7A1F48;
+  --hero-border: #7A1F48;
+  /* The brand mark: plum arch, white monogram. */
+  --mark: #7A1F48;
   --on-mark: #FFFFFF;
 
   /* Chart series, fixed order, validated for colour-blind separation and contrast
@@ -45,6 +45,14 @@
   --series-2: #2E6FC4; /* blue */
   --series-3: #C27C00; /* marigold */
   --series-4: #7A4FC9; /* violet */
+
+  /* Job colours for the picture tiles. */
+  --tone-gold: #F2A93B;  --tone-gold-ink: #3A2200;
+  --tone-rose: #F6C9D4;  --tone-rose-ink: #4B1528;
+  --tone-green: #CFE3D2; --tone-green-ink: #173404;
+  --tone-blue: #CFDFF0;  --tone-blue-ink: #0C2F52;
+  --tone-lilac: #E0D3F0; --tone-lilac-ink: #2F1B57;
+  --tone-peach: #F9D3B8; --tone-peach-ink: #4A1F08;
 
   /* Status pairs, each 4.5:1 or more on white and on its soft fill. */
   --success: #067A3F;
@@ -67,80 +75,30 @@
   --display: "Inter Tight Variable", "Mukta", "Nirmala UI", system-ui, sans-serif;
   /* Tight tracking suits big Latin type; Devanagari's headline bar needs none. */
   --tight: -0.02em;
-  --radius: 14px;
-  --radius-sm: 10px;
-  --tap: 48px;
+  --radius: 18px;
+  --radius-sm: 14px;
+  --tap: 54px;
   --shadow: none;
   --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.16);
-  --nav-h: 60px;
+  --nav-h: 70px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* The chikan flower from the studio's mark, as a mask (painted in currentColor). */
-  --bloom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-13 -13 26 26'%3E%3Cpath d='M0 0c-4.5-3-5-9 0-12 5 3 4.5 9 0 12z'/%3E%3Cpath d='M0 0c-4.5-3-5-9 0-12 5 3 4.5 9 0 12z' transform='rotate(72)'/%3E%3Cpath d='M0 0c-4.5-3-5-9 0-12 5 3 4.5 9 0 12z' transform='rotate(144)'/%3E%3Cpath d='M0 0c-4.5-3-5-9 0-12 5 3 4.5 9 0 12z' transform='rotate(216)'/%3E%3Cpath d='M0 0c-4.5-3-5-9 0-12 5 3 4.5 9 0 12z' transform='rotate(288)'/%3E%3Ccircle r='2.2'/%3E%3C/svg%3E");
 
   color-scheme: light;
 }
 html:lang(hi) { --tight: 0; }
 
-/* Evening: true black, like Uber's dark mode. Actions turn white. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000000;
-    --surface: #141414;
-    --surface-2: #262626;
-    --border: #333333;
-    --text: #FFFFFF;
-    --text-2: #A6A6A6;
-
-    --primary: #FFFFFF;
-    --primary-press: #D9D9D9;
-    --primary-soft: #262626;
-    --on-primary: #000000;
-
-    --accent: #FF4F97;
-    --accent-ink: #FF6FA8;
-    --accent-soft: #3D0F22;
-    --on-accent: #000000;
-    /* A near-black rose, so the big number still stands apart from the cards. */
-    --hero-bg: #330D1F;
-    --hero-border: #4A1630;
-    --mark: #FFFFFF;
-    --on-mark: #000000;
-
-    --series-1: #E25E90;
-    --series-2: #4E8FE6;
-    --series-3: #C2851A;
-    --series-4: #9177E0;
-
-    --success: #8FD3A8;
-    --success-soft: #10291B;
-    --warning: #F2C268;
-    --warning-soft: #33240C;
-    --danger: #FF8A7A;
-    --danger-soft: #3A1512;
-
-    --tint-0-bg: #3D0F22; --tint-0-fg: #FF9CC2;
-    --tint-1-bg: #3A2752; --tint-1-fg: #D2B9F0;
-    --tint-2-bg: #1D3528; --tint-2-fg: #A6DDB9;
-    --tint-3-bg: #3D2A10; --tint-3-fg: #F2C268;
-    --tint-4-bg: #45251A; --tint-4-fg: #F3B395;
-    --tint-5-bg: #183337; --tint-5-fg: #9ED3DA;
-
-    --shadow-lg: 0 14px 34px rgb(0 0 0 / 0.6);
-    color-scheme: dark;
-  }
-}
-
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
-html { -webkit-text-size-adjust: 100%; }
+/* A little bigger than usual: everything sized in rem grows with it. */
+html { font-size: 17px; -webkit-text-size-adjust: 100%; }
 
 body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -253,15 +211,15 @@ a { color: var(--accent-ink); }
   flex: 1; position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   color: var(--text-2); text-decoration: none;
-  font-size: 0.75rem; font-weight: 600;
+  font-size: 0.78rem; font-weight: 600;
   transition: color 0.2s;
 }
-.bottom-nav a svg { width: 22px; height: 22px; transition: transform 0.25s var(--ease); }
+.bottom-nav a svg { width: 27px; height: 27px; transition: transform 0.25s var(--ease); }
 .bottom-nav a:active svg { transform: scale(0.88); }
-.bottom-nav a.active { color: var(--text); font-weight: 700; }
+.bottom-nav a.active { color: var(--primary); font-weight: 700; }
 .nav-pill {
   position: relative;
-  display: grid; place-items: center; width: 52px; height: 28px; border-radius: 14px;
+  display: grid; place-items: center; width: 58px; height: 34px; border-radius: 17px;
 }
 .nav-pill::before {
   content: ''; position: absolute; inset: 0; border-radius: inherit;
@@ -298,21 +256,15 @@ a { color: var(--accent-ink); }
 }
 .card-link:active { background: var(--surface-2); transform: scale(0.985); }
 
-/* The signature: the big number on each main screen sits on a black card,
-   labelled in pink after the studio's chikan flower. The only decoration. */
+/* The signature: the big number on each main screen sits on a plum card, */
 .hero {
   padding: 16px 18px;
   color: #fff; background: var(--hero-bg); border: 1px solid var(--hero-border);
 }
 .card-link.hero:active { background: color-mix(in srgb, var(--hero-bg) 86%, #fff); }
 .hero .stat-label { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 700; }
-.hero .stat-label::before {
-  content: ''; flex-shrink: 0; width: 16px; height: 16px;
-  background: currentColor;
-  -webkit-mask: var(--bloom) center / contain no-repeat; mask: var(--bloom) center / contain no-repeat;
-}
-.hero .stat-value { font-size: 2.125rem; }
-.hero .stat-sub, .hero .chev { color: rgb(255 255 255 / 0.72); }
+.hero .stat-value { font-size: 2.25rem; }
+.hero .stat-sub, .hero .chev { color: rgb(255 255 255 / 0.85); }
 .hero .text-success { color: #7EE2A8; }
 
 .stat-label, .stat-value, .stat-sub { display: block; }
@@ -339,7 +291,7 @@ a { color: var(--accent-ink); }
 }
 .list-item {
   display: flex; align-items: center; gap: 12px;
-  width: 100%; min-height: 54px; padding: 10px 14px;
+  width: 100%; min-height: 62px; padding: 10px 14px;
   background: none; border: 0; text-align: left;
   text-decoration: none; color: inherit;
   transition: background-color 0.15s;
@@ -390,6 +342,9 @@ a:active > .chev, button:active > .chev { transform: translateX(3px); }
 .btn-block { display: flex; width: 100%; }
 .btn-primary { --spin: var(--on-primary); background: var(--primary); color: var(--on-primary); }
 .btn-primary:active { background: var(--primary-press); }
+/* Making a bill is always marigold, so it's found by colour. */
+.btn-gold { --spin: var(--on-accent); background: var(--accent); color: var(--on-accent); }
+.btn-gold:active { background: color-mix(in srgb, var(--accent) 86%, #000); }
 .btn-secondary, .btn-soft { background: var(--surface-2); color: var(--text); }
 .btn-secondary:active, .btn-soft:active { background: color-mix(in srgb, var(--surface-2) 88%, var(--text)); }
 .btn-danger { --spin: var(--danger); background: var(--danger-soft); color: var(--danger); }
@@ -400,14 +355,15 @@ a:active > .chev, button:active > .chev { transform: translateX(3px); }
   min-height: 44px; font-family: var(--font); font-size: 1rem; font-weight: 600;
   text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px;
 }
-.btn-lg { min-height: 52px; font-size: 1.0625rem; }
+.btn-lg { min-height: 60px; font-size: 1.1875rem; border-radius: var(--radius); }
+.btn-lg svg { width: 24px; height: 24px; }
 /* Shortcut tiles: icon above a label that may wrap (pills only suit one line). */
 .quick {
   flex-direction: column; gap: 6px; min-height: 76px; padding: 10px;
   border-radius: var(--radius); white-space: normal; text-align: center; line-height: 1.2;
 }
 .quick svg { width: 22px; height: 22px; }
-.btn-sm { min-height: 36px; padding: 0 14px; font-size: 0.875rem; }
+.btn-sm { min-height: 44px; padding: 0 14px; font-size: 0.875rem; }
 .btn-sm svg { width: 16px; height: 16px; }
 
 /* Saving: the label fades and a small spinner shows, so a second tap isn't needed. */
@@ -452,8 +408,8 @@ a:active > .chev, button:active > .chev { transform: translateX(3px); }
 .input, .select, .textarea {
   width: 100%; min-height: var(--tap);
   padding: 10px 14px;
-  background: var(--surface-2); color: var(--text);
-  border: 2px solid transparent; border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text);
+  border: 2px solid var(--field); border-radius: var(--radius-sm);
   font-size: 1rem;
   transition: border-color 0.15s, background-color 0.15s;
 }
@@ -537,7 +493,7 @@ a:active > .chev, button:active > .chev { transform: translateX(3px); }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   flex-shrink: 0;
-  min-height: 38px; padding: 0 14px;
+  min-height: 46px; padding: 0 16px;
   display: inline-flex; align-items: center; gap: 4px;
   background: var(--surface-2); border: 1.5px solid transparent; border-radius: 999px;
   font-weight: 600; font-size: 0.9375rem; white-space: nowrap;
@@ -608,9 +564,6 @@ a.notice:active { transform: scale(0.985); filter: brightness(0.97); }
 .toast.leaving { animation: toast-out 0.18s ease-in forwards; }
 .toast.success { background: var(--success); color: #fff; }
 .toast.error { background: var(--danger); color: #fff; }
-@media (prefers-color-scheme: dark) {
-  .toast.success, .toast.error { color: #111; }
-}
 .toast button {
   margin-left: auto; background: none; border: 0; color: inherit;
   font-weight: 800; text-decoration: underline; min-height: 40px; padding: 0 4px;
@@ -706,18 +659,44 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
 .tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
 
 /* ---------- home ---------- */
-.home-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.home-actions .btn { padding: 0 12px; }
+/* Picture tiles: the icon and colour say what it is; the word confirms it. */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tile {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+  min-height: 112px; padding: 14px; border-radius: 22px;
+  background: var(--tone); color: var(--tone-ink); text-decoration: none; text-align: left;
+  transition: transform 0.12s var(--ease), filter 0.15s;
+}
+.tile:active { transform: scale(0.96); filter: brightness(0.96); }
+.tile > svg { width: 36px; height: 36px; stroke-width: 1.8; }
+.tile-label { display: block; font-family: var(--display); font-size: 1.125rem; font-weight: 700; line-height: 1.2; letter-spacing: var(--tight); }
+.tile-sub { display: block; font-size: 0.875rem; font-weight: 600; line-height: 1.3; }
+.tile-badge {
+  position: absolute; top: 12px; right: 12px; min-width: 32px; height: 32px; padding: 0 9px; border-radius: 16px;
+  background: var(--tone-ink); color: #fff; font-weight: 800; font-size: 1rem; line-height: 32px; text-align: center;
+}
+/* An odd one out at the end fills its row. */
+.tile:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 84px; }
+[data-tone="gold"] { --tone: var(--tone-gold); --tone-ink: var(--tone-gold-ink); }
+[data-tone="rose"] { --tone: var(--tone-rose); --tone-ink: var(--tone-rose-ink); }
+[data-tone="green"] { --tone: var(--tone-green); --tone-ink: var(--tone-green-ink); }
+[data-tone="blue"] { --tone: var(--tone-blue); --tone-ink: var(--tone-blue-ink); }
+[data-tone="lilac"] { --tone: var(--tone-lilac); --tone-ink: var(--tone-lilac-ink); }
+[data-tone="peach"] { --tone: var(--tone-peach); --tone-ink: var(--tone-peach-ink); }
+.lang-btn {
+  flex-shrink: 0; min-height: 44px; padding: 0 16px; border-radius: 22px;
+  background: var(--surface); border: 1.5px solid var(--border); font-weight: 700;
+}
 /* Two actions side by side; one alone takes the full width. */
 .btn-pair { display: flex; gap: 8px; }
 .btn-pair > .btn { flex: 1; padding: 0 12px; }
 .home-time { min-width: 62px; font-weight: 700; }
 /* A small round icon at the start of a list row; its colour says how urgent. */
 .row-icon {
-  flex-shrink: 0; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  flex-shrink: 0; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
   background: var(--surface-2); color: var(--text);
 }
-.row-icon svg { width: 18px; height: 18px; }
+.row-icon svg { width: 23px; height: 23px; }
 .row-icon.danger { background: var(--danger-soft); color: var(--danger); }
 .row-icon.warning { background: var(--warning-soft); color: var(--warning); }
 .row-icon.info { background: var(--accent-soft); color: var(--accent-ink); }
@@ -730,21 +709,21 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
 }
 .cat-strip::-webkit-scrollbar { display: none; }
 .cat {
-  flex-shrink: 0; scroll-snap-align: start; width: 70px;
+  flex-shrink: 0; scroll-snap-align: start; width: 84px;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 4px 0; background: none; border: 0; color: var(--text-2);
 }
 .cat-icon {
   position: relative; display: grid; place-items: center;
-  width: 52px; height: 52px; border-radius: 50%;
-  background: var(--surface-2); color: var(--text);
+  width: 64px; height: 64px; border-radius: 22px;
+  background: var(--tone, var(--surface-2)); color: var(--tone-ink, var(--text));
   transition: background-color 0.18s, color 0.18s, transform 0.12s var(--ease);
 }
 .cat:active .cat-icon { transform: scale(0.93); }
 .cat[aria-selected="true"] { color: var(--text); }
 .cat[aria-selected="true"] .cat-icon { background: var(--primary); color: var(--on-primary); }
 .cat-label {
-  font-size: 0.75rem; font-weight: 600; line-height: 1.2; text-align: center;
+  font-size: 0.8125rem; font-weight: 600; line-height: 1.2; text-align: center;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .cat[aria-selected="true"] .cat-label { font-weight: 700; }
@@ -757,35 +736,35 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
   animation: pop-in 0.3s var(--ease);
 }
 
-/* Services as cards: tap to add, tap again to add another. */
-.svc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* Services as cards: tap to add; a chosen one shows minus and plus. */
+.svc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .svc-card {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-  min-height: 112px; padding: 12px; text-align: left; color: inherit;
+  min-height: 108px; padding: 14px; text-align: left; color: inherit;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   transition: border-color 0.15s, box-shadow 0.15s, transform 0.12s var(--ease);
 }
 .svc-card:active { transform: scale(0.97); }
-.svc-card.picked { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.svc-card.picked { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); }
 .svc-icon {
-  display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 4px;
-  border-radius: 50%; background: var(--surface-2); color: var(--text);
+  display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 4px;
+  border-radius: 16px; background: var(--tone, var(--surface-2)); color: var(--tone-ink, var(--text));
   transition: background-color 0.2s, color 0.2s;
 }
-.svc-card.picked .svc-icon { background: var(--accent); color: var(--on-accent); }
-.svc-kicker { font-size: 0.75rem; font-weight: 600; line-height: 1.2; color: var(--text-2); }
+.svc-kicker { font-size: 0.8125rem; font-weight: 600; line-height: 1.2; color: var(--text-2); }
 .svc-name {
-  font-weight: 700; font-size: 0.9375rem; line-height: 1.25;
+  font-weight: 700; font-size: 1.0625rem; line-height: 1.25;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
-.svc-price { margin-top: auto; padding-top: 4px; font-size: 0.875rem; font-weight: 600; color: var(--text-2); }
-.tile-check {
-  position: absolute; top: 8px; right: 8px;
-  display: inline-flex; align-items: center; gap: 2px; min-width: 24px; height: 24px; padding: 0 6px;
-  border-radius: 12px; background: var(--accent); color: var(--on-accent);
-  font-size: 0.8125rem; font-weight: 800; justify-content: center;
-  animation: pop-in 0.3s var(--ease);
+.svc-step { display: flex; align-items: center; justify-content: space-between; align-self: stretch; margin-top: auto; padding-top: 6px; }
+.svc-step button {
+  display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
+  background: var(--primary); color: var(--on-primary); border: 0;
 }
+.svc-step button svg { width: 20px; height: 20px; }
+.svc-step strong { font-size: 1.25rem; }
+div.svc-card:active { transform: none; }
+.svc-price { margin-top: auto; padding-top: 4px; font-size: 1rem; font-weight: 700; color: var(--text-2); }
 /* The Continue button gives a small nudge each time something is added. */
 .bump { animation: bump 0.35s var(--ease); }
 @keyframes bump { 40% { transform: scale(1.03); } }
@@ -795,11 +774,17 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
 .bill-total { margin-top: 4px; padding-top: 10px; border-top: 1.5px dashed var(--border); }
 .pct-input .input { padding-left: 14px; padding-right: 36px; font-weight: 700; font-size: 1.25rem; }
 .pct-input .rupee { left: auto; right: 14px; }
-/* Four payment ways in a row, icon above the word. */
-.pay-modes .choices { grid-template-columns: repeat(4, 1fr); grid-auto-flow: row; }
-.pay-modes .choice { flex-direction: column; gap: 4px; min-height: 58px; font-size: 0.875rem; padding: 6px 4px; }
-.pay-modes .choice svg { width: 20px; height: 20px; }
+/* Four payment ways as big buttons, icon above the word. */
+.pay-modes .choices { grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
+.pay-modes .choice { flex-direction: column; gap: 6px; min-height: 92px; font-size: 1.125rem; padding: 8px; background: var(--surface); border-color: var(--border); }
+.pay-modes .choice[aria-checked="true"] { background: var(--primary); border-color: var(--primary); }
+.pay-modes .choice svg { width: 32px; height: 32px; }
+/* Still something to fill in: Save stays tappable and jumps to it. */
+.btn-wait { background: var(--surface-2); color: var(--text); }
+.btn-wait:active { background: var(--border); }
 .save-hint {
+  align-self: center; width: fit-content; margin: 0 auto; padding: 6px 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
   text-align: center; font-weight: 700; font-size: 0.9375rem; color: var(--warning);
   animation: fade-in 0.2s;
 }
@@ -874,13 +859,13 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
 .date-chip {
   flex-shrink: 0; scroll-snap-align: start;
   display: flex; flex-direction: column; align-items: center; gap: 0;
-  width: 52px; padding: 6px 0 4px; border-radius: 16px;
-  background: var(--surface-2); border: 2px solid transparent; color: var(--text);
+  width: 60px; padding: 8px 0 6px; border-radius: 18px;
+  background: var(--surface); border: 2px solid transparent; color: var(--text);
   transition: background-color 0.18s, border-color 0.18s, color 0.18s, transform 0.12s var(--ease);
 }
 .date-chip:active { transform: scale(0.95); }
 .date-chip .dc-wd { font-size: 0.75rem; color: var(--text-2); font-weight: 600; }
-.date-chip .dc-d { font-family: var(--display); font-size: 1.125rem; font-weight: 700; line-height: 1.2; }
+.date-chip .dc-d { font-family: var(--display); font-size: 1.375rem; font-weight: 700; line-height: 1.2; }
 .date-chip .dc-n { height: 10px; font-size: 0.75rem; line-height: 10px; letter-spacing: 1px; color: var(--accent-ink); }
 .date-chip.today { border-color: var(--accent); }
 .date-chip[aria-selected="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
@@ -899,6 +884,27 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
 .howto { padding-left: 22px; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: 0.9375rem; }
 
 /* ---------- voice assistant ---------- */
+/* On Home: the one plum block, so the mic is what the eye lands on. */
+.ask { padding: 16px; border-radius: var(--radius); background: var(--hero-bg); color: #fff; }
+.ask button { color: inherit; border: 0; text-align: left; }
+.ask-main { display: flex; align-items: center; gap: 16px; width: 100%; padding: 0; background: none; }
+.ask-mic {
+  display: grid; place-items: center; flex-shrink: 0; width: 80px; height: 80px; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); transition: transform 0.12s var(--ease);
+}
+.ask-mic svg { width: 36px; height: 36px; }
+.ask-main:active .ask-mic { transform: scale(0.95); }
+.ask[data-state="listening"] .ask-mic { box-shadow: 0 0 0 5px rgb(255 255 255 / 0.3); }
+.ask[data-state="speaking"] .ask-mic { animation: ask-pulse 1.1s ease-in-out infinite; }
+@keyframes ask-pulse { 50% { box-shadow: 0 0 0 9px rgb(255 255 255 / 0.22); } }
+.ask-title { display: block; font-family: var(--display); font-size: 1.5rem; font-weight: 800; line-height: 1.2; letter-spacing: var(--tight); }
+.ask-sub { display: block; margin-top: 2px; font-size: 0.9375rem; color: rgb(255 255 255 / 0.85); }
+.ask-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.ask-examples button { min-height: 44px; padding: 8px 14px; border-radius: 22px; background: rgb(255 255 255 / 0.14); font-weight: 600; font-size: 0.9375rem; }
+.ask-words { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; margin-top: 14px; padding: 0 8px 6px 0; font-size: 1.0625rem; line-height: 1.6; }
+.ask-heard { color: var(--accent); font-weight: 600; }
+
+/* The practice screen. */
 .voice-stage { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 0 8px; }
 .voice-stage .muted { max-width: 34ch; min-height: 2.9em; }
 .voice-mic {
@@ -908,7 +914,7 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
 }
 .voice-mic:active { transform: scale(0.95); }
 .voice-mic svg { width: 38px; height: 38px; }
-/* The pink ring says it is on; the words underneath say what it is doing. */
+/* The marigold ring says it is on; the words underneath say what it is doing. */
 .voice-stage:not([data-state="off"]) .voice-mic { box-shadow: 0 0 0 5px var(--bg), 0 0 0 9px var(--accent); }
 .voice-stage[data-state="speaking"] .voice-mic { animation: voice-pulse 1.1s ease-in-out infinite; }
 @keyframes voice-pulse { 50% { box-shadow: 0 0 0 5px var(--bg), 0 0 0 15px var(--accent-soft); } }

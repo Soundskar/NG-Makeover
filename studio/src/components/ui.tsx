@@ -4,7 +4,7 @@ import {
   createContext, useCallback, useContext, useEffect, useId, useRef, useState,
   type InputHTMLAttributes, type ReactNode,
 } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { errorText, useI18n } from '../i18n/i18n';
 import { formatDate, formatWeekday, hourIST, todayIST } from '../lib/dates';
 import { haptic } from '../lib/haptics';
@@ -47,16 +47,37 @@ export function TopBar({ title, back, actions }: { title: string; back?: boolean
 }
 
 /** "Good morning, Namita" and today's date: the first thing each person sees. */
-export function Greeting({ name }: { name: string }) {
+export function Greeting({ name, action }: { name: string; action?: ReactNode }) {
   const { t, lang } = useI18n();
   const h = hourIST();
   const key = h < 12 ? 'greet_morning' : h < 17 ? 'greet_afternoon' : 'greet_evening';
   const today = todayIST();
   return (
-    <header className="stack" style={{ gap: 0, paddingTop: 4 }}>
-      <h1 className="greeting">{t(key, { name: name.trim().split(/\s+/)[0] ?? name })}</h1>
-      <p className="greeting-sub">{formatWeekday(today, lang)}, {formatDate(today, lang)}</p>
+    <header className="row-between" style={{ paddingTop: 4, alignItems: 'flex-start' }}>
+      <div className="grow">
+        <h1 className="greeting">{t(key, { name: name.trim().split(/\s+/)[0] ?? name })}</h1>
+        <p className="greeting-sub">{formatWeekday(today, lang)}, {formatDate(today, lang)}</p>
+      </div>
+      {action}
     </header>
+  );
+}
+
+export type Tone = 'gold' | 'rose' | 'green' | 'blue' | 'lilac' | 'peach';
+
+/** A big picture button. The same job has the same picture and colour on every screen. */
+export function Tile({ to, icon, label, sub, tone, badge }: {
+  to: string; icon: ReactNode; label: string; sub?: string; tone: Tone; badge?: number;
+}) {
+  return (
+    <Link to={to} className="tile" data-tone={tone} onClick={() => haptic()}>
+      {icon}
+      <span>
+        <span className="tile-label">{label}</span>
+        {sub && <span className="tile-sub num">{sub}</span>}
+      </span>
+      {!!badge && <span className="tile-badge num">{badge}</span>}
+    </Link>
   );
 }
 

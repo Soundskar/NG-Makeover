@@ -16,12 +16,14 @@ export default function StudioPage() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [review, setReview] = useState('');
+  const [limit, setLimit] = useState('');
   useEffect(() => {
     const s = settings.data?.settings;
     if (!s) return;
     setName(s.studio_name);
     setPhone(s.studio_phone ?? '');
     setReview(s.google_review_url ?? '');
+    setLimit(s.staff_discount_limit != null ? String(s.staff_discount_limit) : '');
   }, [settings.data]);
 
   const reviewOk = !review.trim() || /^https:\/\/\S+$/.test(review.trim());
@@ -29,6 +31,7 @@ export default function StudioPage() {
     mutationFn: async () => must(await supabase.from('settings').update({
       studio_name: name.trim(), studio_phone: normalizePhone(phone) ?? (phone.trim() || null),
       google_review_url: review.trim() || null,
+      staff_discount_limit: limit === '' ? null : Math.min(100, Number(limit)),
     }).eq('id', true)),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['settings'] });
@@ -49,6 +52,10 @@ export default function StudioPage() {
                 </Field>
                 <Field label={t('studio_phone')} htmlFor="st-p">
                   <PhoneInput id="st-p" value={phone} onChange={setPhone} />
+                </Field>
+                <Field label={t('studio_discount_limit')} htmlFor="st-d" hint={t('studio_discount_limit_hint')}>
+                  <input id="st-d" className="input num" inputMode="numeric" value={limit}
+                    onChange={(e) => setLimit(e.target.value.replace(/\D/g, '').slice(0, 3))} />
                 </Field>
               </section>
 

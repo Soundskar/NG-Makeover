@@ -10,7 +10,7 @@ import { formatINR, sum } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
 import type { Client } from '../../lib/types';
 import { formatPhone, telLink, waLink } from '../../lib/whatsapp';
-import { useUdhaarStatus } from '../salon/data';
+import { doneBy, useUdhaarStatus } from '../salon/data';
 import { useSettings } from '../students/data';
 import { birthdayMessage, useClientProfile } from './data';
 import { ReviewSheet } from './ReviewSheet';
@@ -136,7 +136,7 @@ export default function ClientPage() {
                               {[...v.visit_lines].sort((a, b) => a.sort - b.sort).map((l) => l.service_name).join(', ')}
                             </span>
                             <span className="sub">
-                              {formatDate(v.visit_date, lang)} · {[...new Set(v.visit_lines.map((l) => nameOf(l.staff_id)))].join(', ')}
+                              {formatDate(v.visit_date, lang)} · {[...new Set(v.visit_lines.flatMap((l) => doneBy(l).map(nameOf)))].join(', ')}
                               {v.discount > 0 ? ` · ${t('entry_discount_badge', { amount: formatINR(v.discount) })}` : ''}
                             </span>
                           </span>

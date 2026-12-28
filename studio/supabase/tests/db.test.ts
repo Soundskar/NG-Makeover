@@ -88,7 +88,7 @@ describe('catalog seed', () => {
     const [c] = await su<{ courses: number; modules: number; cats: number; services: number }>(`
       select (select count(*)::int from courses) as courses, (select count(*)::int from course_modules) as modules,
              (select count(*)::int from service_categories) as cats, (select count(*)::int from services) as services`);
-    expect(c).toEqual({ courses: 4, modules: 12, cats: 10, services: 72 });
+    expect(c).toEqual({ courses: 4, modules: 12, cats: 10, services: 76 });
     const [combo] = await su<{ n: number }>(`select cardinality(included_course_ids) as n from courses where code = 'combo'`);
     expect(combo!.n).toBe(3);
   });
@@ -462,7 +462,7 @@ describe('reports and call-backs', () => {
       lines: [{ service_id: thread, price: 50, staff_id: U.staff }] });
     await log('owner', { visit_date: '2026-02-10', client_name: 'Rekha', client_phone: '9844444444', paid_cash: 50,
       lines: [{ service_id: thread, price: 50, staff_id: U.staff }] });
-    await log('owner', { visit_date: '2026-02-11', client_name: 'Meera', client_phone: '9855555555', discount: 300,
+    await log('owner', { visit_date: '2026-02-11', client_name: 'Meera', client_phone: '9855555555', discount: 300, discount_note: 'Offer',
       paid_upi: 2000, paid_udhaar: 700, lines: [{ service_id: facial, price: 3000, staff_id: U.staff2 }] });
 
     const [{ r }] = await as<{ r: Report }>('owner', `select studio_report('2026-02-10', '2026-02-12') as r`);
@@ -590,6 +590,73 @@ describe('clients, bookings and reviews', () => {
   });
 });
 
+describe('salon improvements', () => {
+  const DAY = '2026-03-03';
+  const log = (who: Who, p: Record<string, unknown>) =>
+    as<{ id: string }>(who, `select log_visit($1::jsonb) as id`, [JSON.stringify(p)]);
+
+  it('needs a reason for every discount', async () => {
+    const wax = await serviceId('Rica wax · Full arms');
+    const bill = { discount: 50, paid_cash: 300, lines: [{ service_id: wax, price: 350, staff_id: U.staff }] };
+    await expect(log('staff', bill)).rejects.toThrow(/reason for the discount/);
+    await expect(log('owner', { ...bill, discount_note: '  ' })).rejects.toThrow(/reason for the discount/);
+  });
+
+  it('holds staff, but not the owner, to the discount limit', async () => {
+    const wax = await serviceId('Simple wax · Underarms'); // ₹100
+    const bill = (discount: number) => ({
+      discount, discount_note: 'Offer', paid_cash: 100 - discount, lines: [{ service_id: wax, price: 100, staff_id: U.staff }],
+    });
+    await as('owner', `update settings set staff_discount_limit = 10`);
+    try {
+      await expect(log('staff', bill(11))).rejects.toThrow(/up to 10%/);
+      const [s] = await log('staff', bill(10));
+      await as('staff', `select void_visit($1, 'test')`, [s!.id]);
+      const [o] = await log('owner', bill(100));
+      await as('owner', `select void_visit($1, 'test')`, [o!.id]);
+    } finally {
+      await as('owner', `update settings set staff_discount_limit = null`);
+    }
+  });
+
+  it('keeps shared services apart from each person\'s own work', async () => {
+    const wax = await serviceId('Rica wax · Full arms');
+    const legs = await serviceId('Rica wax · Full legs');
+    await log('owner', {
+      visit_date: DAY, paid_cash: 1100,
+      lines: [
+        { service_id: wax, price: 350, staff_id: U.staff },
+        { service_id: legs, price: 750, staff_id: U.staff, shared_with: [U.staff2, U.staff2, U.staff] },
+      ],
+    });
+    const rows = await as('owner', `select staff_id, services::int, net::int, shared_services::int, shared_net::int
+      from work_by_staff($1::date, $1::date) order by net desc`, [DAY]);
+    expect(rows).toEqual([
+      { staff_id: U.staff, services: 1, net: 350, shared_services: 1, shared_net: 750 },
+      { staff_id: U.staff2, services: 0, net: 0, shared_services: 1, shared_net: 750 },
+    ]);
+    const mine = await as('staff2', `select service_name, staff_ids from my_work($1::date, $1::date)`, [DAY]);
+    expect(mine).toEqual([{ service_name: 'Rica wax · Full legs', staff_ids: [U.staff, U.staff2] }]);
+    const [rep] = await as<{ r: { by_staff: unknown; shared: unknown } }>('owner', `select studio_report($1::date, $1::date) as r`, [DAY]);
+    expect(rep!.r.by_staff).toEqual([{ staff_id: U.staff, count: 1, amount: 350 }]);
+    expect(rep!.r.shared).toEqual({ count: 1, amount: 750 });
+  });
+
+  it('refuses a shared service with someone who has left', async () => {
+    const wax = await serviceId('Rica wax · Full arms');
+    await expect(log('owner', {
+      paid_cash: 350, lines: [{ service_id: wax, price: 350, staff_id: U.staff, shared_with: [U.gone] }],
+    })).rejects.toThrow(/Unknown staff/);
+  });
+
+  it('splits threading into four and hides the old item', async () => {
+    const rows = await su(`select name_en, active, price_min, price_max, rebook_days from services where name_en like 'Threading%' order by sort, name_en`);
+    const part = (n: string) => ({ name_en: `Threading · ${n}`, active: true, price_min: 30, price_max: 50, rebook_days: 21 });
+    expect(rows.filter((r) => r.active)).toEqual(['Eyebrows', 'Forehead', 'Upper lip', 'Chin'].map(part));
+    expect(rows.filter((r) => !r.active)).toHaveLength(1);
+  });
+});
+
 describe('google sheet of records', () => {
   /** Runs as the server, the way the sheet-feed Edge Function does. */
   const feed = async (tab: string) => {
@@ -619,6 +686,7 @@ describe('google sheet of records', () => {
     expect(types).toContain('Fee');
     expect(types).toContain('Udhaar collected');
     expect(types).toContain('Booking advance');
+    expect(JSON.stringify(daily)).toContain('Rica wax · Full legs (Pooja + Rina)');
     // Phones keep a space so the sheet treats them as text.
     expect(daily.slice(1).some((r) => typeof r[4] === 'string' && /^\d{5} \d{5}$/.test(r[4]))).toBe(true);
 

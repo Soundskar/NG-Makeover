@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban, BellRing, CalendarPlus, CalendarX2, Check, ChevronLeft, ChevronRight, IndianRupee, MoreHorizontal, Pencil, Play, UserX,
+  Ban, BellRing, CalendarPlus, CalendarX2, Check, ChevronLeft, ChevronRight, IndianRupee, MoreHorizontal, Pencil, ReceiptIndianRupee, UserX,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -38,9 +38,7 @@ export default function BookingsPage() {
 
   return (
     <>
-      <TopBar title={t('bookings_title')} actions={
-        <Link className="icon-btn" to={`/bookings/new?d=${day < today ? today : day}`} aria-label={t('booking_new')}><CalendarPlus /></Link>
-      } />
+      <TopBar title={t('bookings_title')} back="/salon" />
       <Page>
         {/* Two weeks at a glance; dots show how many bookings each day has. */}
         <div className="row" style={{ gap: 4 }}>
@@ -59,6 +57,10 @@ export default function BookingsPage() {
           </div>
           <button className="icon-btn" aria-label={t('rep_next')} onClick={() => select(addDays(day, 7), addDays(start, 7))}><ChevronRight /></button>
         </div>
+
+        {day >= today && (
+          <Link to={`/bookings/new?d=${day}`} className="btn btn-primary btn-lg btn-block"><CalendarPlus /> {t('booking_new')}</Link>
+        )}
 
         <Loaded q={q} skeleton="cards">
           {({ bookings, advances }) => {
@@ -82,12 +84,7 @@ export default function BookingsPage() {
                 )}
 
                 {list.length === 0 ? (
-                  <div className="stack">
-                    <Empty icon={<CalendarX2 />} title={t('bookings_none')} />
-                    {day >= today && (
-                      <Link to={`/bookings/new?d=${day}`} className="btn btn-primary btn-lg btn-block"><CalendarPlus /> {t('booking_new')}</Link>
-                    )}
-                  </div>
+                  <Empty icon={<CalendarX2 />} title={t('bookings_none')} />
                 ) : (
                   <div className="stack stagger">
                     {list.map((b) => (
@@ -154,10 +151,11 @@ function BookingCard({ b, advance, onStart, onMore }: { b: Booking; advance: num
         </div>
       </div>
       {open && (
+        <>
+        <button className="btn btn-gold btn-block" onClick={onStart}><ReceiptIndianRupee /> {t('booking_start')}</button>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-sm btn-primary grow" onClick={onStart}><Play /> {t('booking_start')}</button>
           {remind && (
-            <a className="btn btn-sm btn-whatsapp grow" href={remind} target="_blank" rel="noopener" onClick={() => {
+            <a className="btn btn-whatsapp grow" href={remind} target="_blank" rel="noopener" onClick={() => {
               haptic();
               void supabase.from('appointments').update({ reminded_on: today }).eq('id', b.id)
                 .then(() => qc.invalidateQueries({ queryKey: ['bookings'] }));
@@ -165,8 +163,9 @@ function BookingCard({ b, advance, onStart, onMore }: { b: Booking; advance: num
               <BellRing /> {t('booking_remind')}
             </a>
           )}
-          <button className="btn btn-sm btn-secondary" aria-label={t('booking_more')} onClick={onMore}><MoreHorizontal /></button>
+          <button className={`btn btn-secondary${remind ? '' : ' grow'}`} aria-label={t('booking_more')} onClick={onMore}><MoreHorizontal /></button>
         </div>
+        </>
       )}
     </article>
   );

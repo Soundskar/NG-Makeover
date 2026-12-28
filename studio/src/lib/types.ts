@@ -68,6 +68,8 @@ export interface Settings {
   last_backup_at: string | null;
   /** Google Business Profile "Ask for reviews" link. */
   google_review_url: string | null;
+  /** Largest discount staff may give alone, in percent. Null = no limit. */
+  staff_discount_limit: number | null;
 }
 
 export interface TimeSlot {
@@ -211,6 +213,8 @@ export interface VisitLine {
   /** This line's share of the bill discount. Work counted for the person = price - discount. */
   discount: number;
   staff_id: string;
+  /** Others who did this service with staff_id. Shared work never counts towards commission. */
+  shared_with: string[];
   sort: number;
 }
 
@@ -248,6 +252,8 @@ export interface WorkLine {
   price: number;
   discount: number;
   logged_at: string;
+  /** Everyone who did it; more than one means it was shared. */
+  staff_ids: string[];
 }
 
 export interface VisitWithLines extends Visit {

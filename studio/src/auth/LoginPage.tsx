@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { ErrorBox, Field } from '../components/ui';
 import { useI18n } from '../i18n/i18n';
 import { useAuth } from './auth';
-import { ArchMark } from '../components/ArchMark';
+import { BrandMark } from '../components/BrandMark';
 
 function LanguageSwitch() {
   const { lang, setLang } = useI18n();
@@ -44,7 +44,7 @@ export function LoginPage() {
       <main className="page stack-lg" style={{ paddingTop: 28 }}>
         <LanguageSwitch />
         <div className="center stack" style={{ gap: 4 }}>
-          <ArchMark width={104} monogram className="brand-mark" />
+          <BrandMark size={88} className="brand-mark" />
           <h1 className="greeting">{t('login_title')}</h1>
           <p className="muted">{t('login_sub')}</p>
         </div>

@@ -1,21 +1,22 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertCircle, Banknote, CalendarCheck, Check, ChevronDown, CreditCard, HandCoins, Pencil, Plus, Smartphone, Split, StickyNote, Tag, X,
+  AlertCircle, Banknote, CalendarCheck, Check, ChevronDown, CreditCard, HandCoins, Minus, Pencil, Plus, Smartphone, Split, StickyNote, Tag, Users, X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMe, useTeam } from '../../auth/auth';
+import { LanguageButton } from '../../components/LanguageButton';
 import {
-  Choices, Empty, ErrorBox, Field, Greeting, Loaded, Money, MoneyInput, Page, PhoneInput, SearchInput, Sheet, TopBar, useToast,
+  CheckRow, Choices, Confirm, Empty, ErrorBox, Field, Initials, Loaded, Money, MoneyInput, Page, PhoneInput, SearchInput, Sheet, TopBar, useToast, type Tone,
 } from '../../components/ui';
 import { errorText, useI18n } from '../../i18n/i18n';
 import { formatDate, todayIST } from '../../lib/dates';
 import { haptic } from '../../lib/haptics';
 import { discountFrom, formatINR, payParts, sum, type PayParts } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
-import { nameOf, type Service } from '../../lib/types';
+import { nameOf, type Profile, type Service } from '../../lib/types';
 import { normalizePhone } from '../../lib/whatsapp';
-import { iconFor, ServiceIcon, type ServiceIconName } from '../../components/ServiceIcon';
+import { iconFor, picturesHelp, ServiceIcon, type ServiceIconName } from '../../components/ServiceIcon';
 import { advancePaid, useBooking } from '../bookings/data';
 import { useClientCard } from '../clients/data';
 import { ReviewSheet, shouldAskReview } from '../clients/ReviewSheet';
@@ -27,13 +28,17 @@ interface Line {
   key: number;
   service: Service;
   price: number;
-  staffId: string;
+  /** Who did it; two or more = shared. */
+  staffIds: string[];
 }
 
 type PayKind = keyof PayParts;
 type DiscountKind = 'amount' | 'percent';
 type Split = Record<PayKind, number | null>;
 const NO_SPLIT: Split = { cash: null, upi: null, card: null, udhaar: null };
+
+// Each part of the menu keeps one colour, on the picker and on the bill.
+const TONES: Tone[] = ['rose', 'blue', 'peach', 'green', 'lilac', 'gold'];
 
 let nextKey = 1;
 
@@ -42,7 +47,8 @@ interface Draft {
   lines: Line[];
   phone: string;
   client: string;
-  pay: PayKind;
+  pay: PayKind | null;
+  billStaff: string[] | null;
   splitOn: boolean;
   split: Split;
   discountOn: boolean;
@@ -65,6 +71,8 @@ function loadDraft(key: string): Partial<Draft> | null {
     }
     const d = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Draft> | null;
     if (!d?.lines?.length) return null;
+    // A draft from before services could be shared has one staffId per line.
+    d.lines = d.lines.map((l) => ({ ...l, staffIds: l.staffIds ?? [(l as unknown as { staffId: string }).staffId] }));
     nextKey = Math.max(nextKey, ...d.lines.map((l) => l.key + 1));
     return d;
   } catch {
@@ -90,6 +98,8 @@ export default function LogVisitPage() {
   const [reviewFor, setReviewFor] = useState<{ phone: string; name: string | null; then?: string } | null>(null);
 
   const catalog = useServiceCatalog();
+  // A booking may hold a service that has since been hidden; it must still reach the bill.
+  const fullCatalog = useServiceCatalog(true, !!bookingId);
   const frequent = useFrequentServices();
   const team = useTeam();
 
@@ -100,10 +110,18 @@ export default function LogVisitPage() {
   const [search, setSearch] = useState('');
   const [openCat, setOpenCat] = useState<string | null>(null);
   const [priceFor, setPriceFor] = useState<{ service: Service; lineKey?: number; current?: number } | null>(null);
-  const [staffFor, setStaffFor] = useState<number | null>(null);
+  const [staffFor, setStaffFor] = useState<number | 'all' | null>(null);
+  // Chosen for the whole bill: services added later get the same people.
+  const [billStaff, setBillStaff] = useState<string[] | null>(draft?.billStaff ?? null);
+  const [clearing, setClearing] = useState(false);
+  // An emptied bill starts fresh: the next client may have someone else.
+  const emptied = lines.length === 0;
+  useEffect(() => {
+    if (emptied) setBillStaff(null);
+  }, [emptied]);
   const [phone, setPhone] = useState(draft?.phone ?? '');
   const [client, setClient] = useState(draft?.client ?? '');
-  const [pay, setPay] = useState<PayKind>(draft?.pay ?? 'cash');
+  const [pay, setPay] = useState<PayKind | null>(draft?.pay ?? null);
   const [splitOn, setSplitOn] = useState(draft?.splitOn ?? false);
   // Merged over the defaults: a draft saved by an older version may lack some parts.
   const [split, setSplit] = useState<Split>({ ...NO_SPLIT, ...draft?.split });
@@ -118,13 +136,13 @@ export default function LogVisitPage() {
     if (bookingId) return; // a booking is its own draft
     try {
       if (lines.length) {
-        const d: Draft = { step, lines, phone, client, pay, splitOn, split, discountOn, discountKind, discountValue, discountNote };
+        const d: Draft = { step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote };
         localStorage.setItem(storeKey, JSON.stringify(d));
       } else localStorage.removeItem(storeKey);
     } catch {
       // No storage: the entry just isn't kept between visits.
     }
-  }, [bookingId, storeKey, step, lines, phone, client, pay, splitOn, split, discountOn, discountKind, discountValue, discountNote]);
+  }, [bookingId, storeKey, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote]);
 
   const doers = useMemo(
     () => (team.data ?? []).filter((p) => p.active && (p.is_staff || p.is_owner)),
@@ -139,12 +157,16 @@ export default function LogVisitPage() {
   const advanceAvail = bookingQ.data && bookingId ? advancePaid(bookingQ.data.advances, bookingId) : 0;
   const advanceUsed = Math.min(advanceAvail, total);
   const toCollect = total - advanceUsed;
-  const parts = payParts(splitOn ? 'split' : pay, toCollect, split);
+  const payChosen = splitOn || pay != null || toCollect === 0;
+  const parts = payParts(splitOn || !pay ? 'split' : pay, toCollect, splitOn ? split : NO_SPLIT);
   const partsSum = parts.cash + parts.upi + parts.card + parts.udhaar;
 
   // Each step starts at the top, so the services just picked are in view.
+  // Save sits where Next was: a quick second tap on Next must not save the bill.
+  const shownAt = useRef(0);
   useEffect(() => {
     window.scrollTo({ top: 0 });
+    shownAt.current = Date.now();
   }, [step]);
 
   // Known client: fill in her name from the phone number.
@@ -164,19 +186,19 @@ export default function LogVisitPage() {
 
   useEffect(() => {
     const b = bookingQ.data?.booking;
-    const all = catalog.data?.services;
+    const all = fullCatalog.data?.services;
     if (!b || !all || prefilled) return;
     const picked = b.service_ids.map((id) => all.find((s) => s.id === id)).filter(Boolean) as Service[];
     // One service with an agreed price (a bridal package, say): bill it at that price.
     setLines(picked.map((s) => ({
-      key: nextKey++, service: s, price: picked.length === 1 && b.quoted != null ? b.quoted : s.price, staffId: b.staff_id ?? defaultStaff,
+      key: nextKey++, service: s, price: picked.length === 1 && b.quoted != null ? b.quoted : s.price, staffIds: [b.staff_id ?? defaultStaff],
     })));
     setPhone(b.client_phone);
     setClient(b.client_name);
     if (picked.length) setStep('review');
     setPrefilled(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookingQ.data, catalog.data, prefilled]);
+  }, [bookingQ.data, fullCatalog.data, prefilled]);
 
   // Notes about her (allergies, preferences) and when she last asked for a review.
   const card = useClientCard(phone);
@@ -187,7 +209,7 @@ export default function LogVisitPage() {
 
   function addService(s: Service, price: number) {
     haptic();
-    setLines((ls) => [...ls, { key: nextKey++, service: s, price, staffId: defaultStaff }]);
+    setLines((ls) => [...ls, { key: nextKey++, service: s, price, staffIds: billStaff ?? [defaultStaff] }]);
     setSearch('');
     setBump((n) => n + 1);
   }
@@ -197,11 +219,27 @@ export default function LogVisitPage() {
     else addService(s, s.price);
   }
 
+  /** Minus on a card: takes away the one added last. */
+  function removeOne(s: Service) {
+    haptic();
+    setLines((ls) => {
+      const i = ls.findLastIndex((l) => l.service.id === s.id);
+      return ls.filter((_, n) => n !== i);
+    });
+  }
+
+  function setStaff(ids: string[]) {
+    if (staffFor === 'all') setBillStaff(ids);
+    setLines((ls) => ls.map((l) => (staffFor === 'all' || l.key === staffFor ? { ...l, staffIds: ids } : l)));
+    setStaffFor(null);
+  }
+
   function reset() {
     setLines([]);
     setPhone('');
     setClient('');
-    setPay('cash');
+    setPay(null);
+    setBillStaff(null);
     setSplitOn(false);
     setSplit(NO_SPLIT);
     setDiscountOn(false);
@@ -225,7 +263,7 @@ export default function LogVisitPage() {
         visit_date: date,
         client_name: client.trim() || null,
         client_phone: tenDigits ?? (phone.trim() || null),
-        lines: lines.map((l) => ({ service_id: l.service.id, price: l.price, staff_id: l.staffId })),
+        lines: lines.map((l) => ({ service_id: l.service.id, price: l.price, staff_id: l.staffIds[0], shared_with: l.staffIds.slice(1) })),
       },
     })) as string,
     onSuccess: (id) => {
@@ -260,9 +298,29 @@ export default function LogVisitPage() {
 
   // What still stands between Mom's staff and the Save button, in words.
   const needsClient = parts.udhaar > 0 && (!client.trim() || !tenDigits);
-  const blocker = partsSum !== toCollect ? t('log_split_left', { amount: formatINR(toCollect - partsSum) })
-    : needsClient ? t('udhaar_needs_client') : null;
+  const limit = me.is_owner ? null : settings.data?.settings.staff_discount_limit ?? null;
+  const blocker = limit != null && discount * 100 > subtotal * limit ? t('discount_over_limit', { n: limit })
+    : discount > 0 && !discountNote.trim() ? t('discount_reason_needed')
+      : !payChosen ? t('log_choose_pay')
+        : partsSum !== toCollect ? t('log_split_left', { amount: formatINR(toCollect - partsSum) })
+          : needsClient ? t('udhaar_needs_client') : null;
   const canSave = lines.length > 0 && !blocker && !save.isPending;
+  /** Save with something missing: go to it, instead of a grey button that does nothing. */
+  function onSave() {
+    if (Date.now() - shownAt.current < 700) return;
+    if (canSave) { save.mutate(); return; }
+    haptic();
+    const at = limit != null && discount * 100 > subtotal * limit ? 'discount'
+      : discount > 0 && !discountNote.trim() ? 'discount' : !payChosen || partsSum !== toCollect ? 'pay' : 'client';
+    const el = document.getElementById(`bill-${at}`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.classList.remove('shake');
+    requestAnimationFrame(() => el?.classList.add('shake'));
+  }
+  const toneOf = (s: Service): Tone => {
+    const i = catalog.data?.categories.findIndex((c) => c.id === s.category_id) ?? 0;
+    return TONES[Math.max(i, 0) % TONES.length]!;
+  };
 
   const dateBanner = date !== today && (
     <div className="notice notice-warning">{t('log_for_date', { date: formatDate(date, lang) })}</div>
@@ -277,10 +335,9 @@ export default function LogVisitPage() {
   if (step === 'pick') {
     return (
       <>
-        <TopBar title={t('log_title')} back={lines.length > 0 ? undefined : me.is_owner ? '/salon' : undefined} />
+        <TopBar title={t('log_title')} back={lines.length > 0 ? undefined : me.is_owner ? '/salon' : undefined}
+          actions={!me.is_owner && <LanguageButton />} />
         <Page>
-          {/* Staff start their day here, so this is where they're greeted. */}
-          {!me.is_owner && lines.length === 0 && date === today && !bookingId && <Greeting name={me.display_name} />}
           {dateBanner}
           {bookingQ.data && <BookingBanner name={bookingQ.data.booking.client_name} services={bookingQ.data.booking.services_text} />}
           <SearchInput value={search} onChange={setSearch} placeholder={t('log_search')} />
@@ -291,7 +348,7 @@ export default function LogVisitPage() {
                 const hits = services.filter((s) =>
                   s.name_en.toLowerCase().includes(q) || (s.name_hi ?? '').includes(search.trim()));
                 return hits.length
-                  ? <ServiceGrid items={hits} countOf={countOf} onTap={tapService} />
+                  ? <ServiceGrid items={hits} countOf={countOf} toneOf={toneOf} onAdd={tapService} onRemove={removeOne} />
                   : <Empty title={t('log_no_match')} />;
               }
               const freq = (frequent.data ?? []).map((id) => services.find((s) => s.id === id)).filter(Boolean) as Service[];
@@ -307,12 +364,13 @@ export default function LogVisitPage() {
                 <>
                   <div className="cat-strip" role="tablist" aria-label={t('log_categories')}>
                     {groups.map((g) => {
+                      const tone = g.id === 'freq' ? 'gold' : TONES[categories.findIndex((c) => c.id === g.id) % TONES.length];
                       const picked = g.id === 'freq' ? 0 : g.items.reduce((n, s) => n + countOf(s.id), 0);
                       return (
-                        <button key={g.id} role="tab" className="cat" aria-selected={g.id === current?.id}
+                        <button key={g.id} role="tab" className="cat" data-tone={tone} aria-selected={g.id === current?.id}
                           onClick={() => { haptic(); setOpenCat(g.id); }}>
                           <span className="cat-icon">
-                            <ServiceIcon name={g.icon} size={23} />
+                            <ServiceIcon name={g.icon} size={30} />
                             {picked > 0 && <span className="cat-badge num" key={picked}>{picked}</span>}
                           </span>
                           <span className="cat-label">{g.label}</span>
@@ -321,9 +379,8 @@ export default function LogVisitPage() {
                     })}
                   </div>
                   {current && (
-                    <section className="stack">
-                      <h2 className="section-title">{current.label}</h2>
-                      <ServiceGrid key={current.id} items={current.items} countOf={countOf} onTap={tapService} />
+                    <section className="stack" aria-label={current.label}>
+                      <ServiceGrid key={current.id} items={current.items} countOf={countOf} toneOf={toneOf} onAdd={tapService} onRemove={removeOne} />
                     </section>
                   )}
                 </>
@@ -360,21 +417,26 @@ export default function LogVisitPage() {
   return (
     <>
       <TopBar title={t('log_bill')} back={false} actions={
-        <button className="icon-btn" aria-label={t('log_discard')} onClick={reset}><X /></button>
+        <button className="icon-btn" aria-label={t('log_discard')} onClick={() => setClearing(true)}><X /></button>
       } />
       <Page>
         {dateBanner}
         {bookingQ.data && <BookingBanner name={bookingQ.data.booking.client_name} services={bookingQ.data.booking.services_text} />}
         <section className="stack">
           <h2 className="section-title">{t('log_services')}</h2>
+          {lines.length > 1 && (
+            <button className="btn btn-soft btn-block" onClick={() => setStaffFor('all')}>
+              <Users /> {t('log_staff_all')} <ChevronDown />
+            </button>
+          )}
           <div className="list">
             {lines.map((l) => (
               <div key={l.key} className="list-item" style={{ alignItems: 'flex-start' }}>
-                <span className="svc-icon" style={{ margin: 0 }}><ServiceIcon name={iconFor(l.service.name_en)} size={20} /></span>
+                <span className="svc-icon" data-tone={toneOf(l.service)} style={{ margin: 0 }}><ServiceIcon name={iconFor(l.service.name_en)} size={26} /></span>
                 <div className="grow stack" style={{ gap: 6 }}>
                   <span className="title">{nameOf(l.service, lang)}</span>
                   <button className="btn btn-soft btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setStaffFor(l.key)}>
-                    {t('log_done_by')}: {doers.find((d) => d.id === l.staffId)?.display_name ?? '—'} <ChevronDown />
+                    {t('log_done_by')}: {l.staffIds.map((id) => doers.find((d) => d.id === id)?.display_name ?? '—').join(' + ')} <ChevronDown />
                   </button>
                 </div>
                 <div className="end stack" style={{ gap: 4, alignItems: 'flex-end' }}>
@@ -402,13 +464,116 @@ export default function LogVisitPage() {
           </button>
         </section>
 
+        <div className="card bill">
+          {discount > 0 && (
+            <>
+              <div className="row-between"><span className="muted">{t('subtotal')}</span><Money n={subtotal} /></div>
+              <div className="row-between text-success" style={{ animation: 'row-in 0.2s' }}>
+                <span>{t('discount')}{pctShown ? ` (${pctShown}%)` : ''}</span>
+                <span className="num">−{formatINR(discount)}</span>
+              </div>
+            </>
+          )}
+          <div className={`row-between${discount > 0 ? ' bill-total' : ''}`}>
+            <span className="stat-label">{t('total')}</span>
+            <Money n={total} className="stat-value" animate />
+          </div>
+          {advanceUsed > 0 && (
+            <>
+              <div className="row-between text-success"><span>{t('log_advance_paid')}</span><span className="num">−{formatINR(advanceUsed)}</span></div>
+              <div className="bill-total row-between"><span className="stat-label">{t('log_to_collect')}</span><Money n={toCollect} className="stat-value" animate /></div>
+            </>
+          )}
+        </div>
+
+        {/* ----- payment ----- */}
+        <section className="stack" id="bill-pay">
+          <h2 className="section-title">{t('log_payment')}</h2>
+          {!splitOn && (
+            <div className="pay-modes">
+              <Choices<PayKind>
+                label={t('log_payment')}
+                value={pay}
+                onChange={setPay}
+                options={[
+                  { value: 'cash', label: t('cash'), icon: <Banknote /> },
+                  { value: 'upi', label: t('upi'), icon: <Smartphone /> },
+                  { value: 'card', label: t('card'), icon: <CreditCard /> },
+                  { value: 'udhaar', label: t('udhaar'), icon: <HandCoins /> },
+                ]}
+              />
+            </div>
+          )}
+          <button className="btn btn-link" style={{ alignSelf: 'flex-start' }} onClick={() => {
+            haptic();
+            if (!splitOn) setSplit(pay ? { ...NO_SPLIT, [pay]: toCollect } : NO_SPLIT);
+            setSplitOn(!splitOn);
+          }}>
+            <Split size={18} /> {splitOn ? t('split_off') : t('split_on')}
+          </button>
+          {splitOn && (
+            <div className="card stack" style={{ animation: 'row-in 0.25s' }}>
+              {(['cash', 'upi', 'card', 'udhaar'] as const).map((k) => (
+                <Field key={k} label={t(k)} htmlFor={`sp-${k}`}>
+                  <MoneyInput id={`sp-${k}`} value={split[k]} onChange={(n) => setSplit((s) => ({ ...s, [k]: n }))} />
+                </Field>
+              ))}
+              <p className={partsSum === toCollect ? 'text-success' : 'text-warning'} style={{ fontWeight: 700 }}>
+                {partsSum === toCollect
+                  ? <><Check size={18} style={{ verticalAlign: '-3px' }} /> {t('log_split_ok')}</>
+                  : partsSum < toCollect ? t('log_split_left', { amount: formatINR(toCollect - partsSum) })
+                    : t('log_split_over', { amount: formatINR(partsSum - toCollect) })}
+              </p>
+            </div>
+          )}
+          {parts.udhaar > 0 && (
+            <div className="notice notice-warning" style={{ animation: 'row-in 0.25s' }}>
+              <HandCoins />
+              <span>{client.trim()
+                ? t('udhaar_note', { amount: formatINR(parts.udhaar), name: client.trim() })
+                : t('udhaar_note_noname', { amount: formatINR(parts.udhaar) })}</span>
+            </div>
+          )}
+        </section>
+
+        {/* ----- client ----- */}
+        <section className="stack" id="bill-client">
+          <h2 className="section-title">
+            {t('log_client')}{' '}
+            <span style={{ textTransform: 'none', fontWeight: 500 }}>({parts.udhaar > 0 ? t('needed_for_udhaar') : t('optional')})</span>
+          </h2>
+          <div className="card stack">
+            <Field label={t('phone')} htmlFor="cp" error={needsClient && !tenDigits && phone ? t('phone_invalid') : null}>
+              <PhoneInput id="cp" value={phone} onChange={setPhone} />
+            </Field>
+            <Field label={t('name')} htmlFor="cn">
+              <input id="cn" className="input" value={client} onChange={(e) => setClient(e.target.value)} autoComplete="off"
+                aria-invalid={needsClient && !client.trim() ? true : undefined} />
+            </Field>
+            {card.data?.notes && (
+              <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><StickyNote /><span>{card.data.notes}</span></div>
+            )}
+            {owed > 0 && (
+              <div className="notice notice-warning" style={{ alignItems: 'center', animation: 'row-in 0.25s' }}>
+                <AlertCircle />
+                <span className="grow">
+                  {t('udhaar_owed', { amount: formatINR(owed) })}
+                  <span className="small" style={{ display: 'block' }}>{t('since', { date: formatDate(owedRows[0]!.visit_date, lang, false) })}</span>
+                  {!me.is_owner && <span className="small" style={{ display: 'block' }}>{t('udhaar_owner_collects')}</span>}
+                </span>
+                {me.is_owner && <button className="btn btn-sm btn-secondary" onClick={() => setCollectOpen(true)}>{t('udhaar_collect')}</button>}
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* ----- discount ----- */}
         {!discountOn ? (
           <button className="btn btn-soft btn-block" onClick={() => { setDiscountOn(true); haptic(); }}>
             <Tag /> {t('discount_add')}
           </button>
         ) : (
-          <section className="card stack" style={{ animation: 'row-in 0.25s' }}>
+          <section className="card stack" id="bill-discount" style={{ animation: 'row-in 0.25s' }}>
             <div className="row-between">
               <span className="field-label row" style={{ gap: 8 }}><Tag size={20} /> {t('discount')}</span>
               <button className="btn btn-link" style={{ minHeight: 36 }}
@@ -449,7 +614,13 @@ export default function LogVisitPage() {
                 </button>
               ))}
             </div>
-            <Field label={`${t('discount_note')} (${t('optional')})`} htmlFor="dn">
+            <div className="chips">
+              {(['discount_reason_regular', 'discount_reason_offer', 'discount_reason_family'] as const).map((k) => (
+                <button key={k} type="button" className="chip" aria-pressed={discountNote === t(k)}
+                  onClick={() => { haptic(); setDiscountNote(t(k)); }}>{t(k)}</button>
+              ))}
+            </div>
+            <Field label={t('discount_note')} htmlFor="dn">
               <input id="dn" className="input" value={discountNote} onChange={(e) => setDiscountNote(e.target.value)}
                 placeholder={t('discount_note_example')} />
             </Field>
@@ -457,114 +628,12 @@ export default function LogVisitPage() {
         )}
 
         {/* ----- the bill ----- */}
-        <div className="card bill">
-          {discount > 0 && (
-            <>
-              <div className="row-between"><span className="muted">{t('subtotal')}</span><Money n={subtotal} /></div>
-              <div className="row-between text-success" style={{ animation: 'row-in 0.2s' }}>
-                <span>{t('discount')}{pctShown ? ` (${pctShown}%)` : ''}</span>
-                <span className="num">−{formatINR(discount)}</span>
-              </div>
-            </>
-          )}
-          <div className={`row-between${discount > 0 ? ' bill-total' : ''}`}>
-            <span className="stat-label">{t('total')}</span>
-            <Money n={total} className="stat-value" animate />
-          </div>
-          {advanceUsed > 0 && (
-            <>
-              <div className="row-between text-success"><span>{t('log_advance_paid')}</span><span className="num">−{formatINR(advanceUsed)}</span></div>
-              <div className="bill-total row-between"><span className="stat-label">{t('log_to_collect')}</span><Money n={toCollect} className="stat-value" animate /></div>
-            </>
-          )}
-        </div>
-
-        {/* ----- client ----- */}
-        <section className="stack">
-          <h2 className="section-title">
-            {t('log_client')}{' '}
-            <span style={{ textTransform: 'none', fontWeight: 500 }}>({parts.udhaar > 0 ? t('needed_for_udhaar') : t('optional')})</span>
-          </h2>
-          <div className="card stack">
-            <Field label={t('phone')} htmlFor="cp" error={needsClient && !tenDigits && phone ? t('phone_invalid') : null}>
-              <PhoneInput id="cp" value={phone} onChange={setPhone} />
-            </Field>
-            <Field label={t('name')} htmlFor="cn">
-              <input id="cn" className="input" value={client} onChange={(e) => setClient(e.target.value)} autoComplete="off"
-                aria-invalid={needsClient && !client.trim() ? true : undefined} />
-            </Field>
-            {card.data?.notes && (
-              <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><StickyNote /><span>{card.data.notes}</span></div>
-            )}
-            {owed > 0 && (
-              <div className="notice notice-warning" style={{ alignItems: 'center', animation: 'row-in 0.25s' }}>
-                <AlertCircle />
-                <span className="grow">
-                  {t('udhaar_owed', { amount: formatINR(owed) })}
-                  <span className="small" style={{ display: 'block' }}>{t('since', { date: formatDate(owedRows[0]!.visit_date, lang, false) })}</span>
-                  {!me.is_owner && <span className="small" style={{ display: 'block' }}>{t('udhaar_owner_collects')}</span>}
-                </span>
-                {me.is_owner && <button className="btn btn-sm btn-secondary" onClick={() => setCollectOpen(true)}>{t('udhaar_collect')}</button>}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* ----- payment ----- */}
-        <section className="stack">
-          <h2 className="section-title">{t('log_payment')}</h2>
-          {!splitOn && (
-            <div className="pay-modes">
-              <Choices<PayKind>
-                label={t('log_payment')}
-                value={pay}
-                onChange={setPay}
-                options={[
-                  { value: 'cash', label: t('cash'), icon: <Banknote /> },
-                  { value: 'upi', label: t('upi'), icon: <Smartphone /> },
-                  { value: 'card', label: t('card'), icon: <CreditCard /> },
-                  { value: 'udhaar', label: t('udhaar'), icon: <HandCoins /> },
-                ]}
-              />
-            </div>
-          )}
-          <button className="btn btn-link" style={{ alignSelf: 'flex-start' }} onClick={() => {
-            haptic();
-            if (!splitOn) setSplit({ ...NO_SPLIT, [pay]: toCollect });
-            setSplitOn(!splitOn);
-          }}>
-            <Split size={18} /> {splitOn ? t('split_off') : t('split_on')}
-          </button>
-          {splitOn && (
-            <div className="card stack" style={{ animation: 'row-in 0.25s' }}>
-              {(['cash', 'upi', 'card', 'udhaar'] as const).map((k) => (
-                <Field key={k} label={t(k)} htmlFor={`sp-${k}`}>
-                  <MoneyInput id={`sp-${k}`} value={split[k]} onChange={(n) => setSplit((s) => ({ ...s, [k]: n }))} />
-                </Field>
-              ))}
-              <p className={partsSum === toCollect ? 'text-success' : 'text-warning'} style={{ fontWeight: 700 }}>
-                {partsSum === toCollect
-                  ? <><Check size={18} style={{ verticalAlign: '-3px' }} /> {t('log_split_ok')}</>
-                  : partsSum < toCollect ? t('log_split_left', { amount: formatINR(toCollect - partsSum) })
-                    : t('log_split_over', { amount: formatINR(partsSum - toCollect) })}
-              </p>
-            </div>
-          )}
-          {parts.udhaar > 0 && (
-            <div className="notice notice-warning" style={{ animation: 'row-in 0.25s' }}>
-              <HandCoins />
-              <span>{client.trim()
-                ? t('udhaar_note', { amount: formatINR(parts.udhaar), name: client.trim() })
-                : t('udhaar_note_noname', { amount: formatINR(parts.udhaar) })}</span>
-            </div>
-          )}
-        </section>
-
         {save.error && <ErrorBox error={save.error} />}
 
         <div className="sticky-actions stack" style={{ gap: 8 }}>
           {blocker && lines.length > 0 && <p className="save-hint">{blocker}</p>}
-          <button className="btn btn-primary btn-lg btn-block" disabled={!canSave} aria-busy={save.isPending} onClick={() => save.mutate()}>
+          <button className={`btn btn-lg btn-block ${blocker ? 'btn-wait' : 'btn-primary'}`} disabled={lines.length === 0 || save.isPending}
+            aria-busy={save.isPending} onClick={onSave}>
             <Check /> {advanceUsed > 0 ? t('log_save_collect', { amount: formatINR(toCollect) }) : t('log_save', { amount: formatINR(total) })}
           </button>
         </div>
@@ -579,24 +648,14 @@ export default function LogVisitPage() {
         }}
       />
 
-      <Sheet open={staffFor != null} onClose={() => setStaffFor(null)} title={t('log_done_by')}>
-        <div className="list">
-          {doers.map((d) => {
-            const selected = lines.find((l) => l.key === staffFor)?.staffId === d.id;
-            return (
-              <button key={d.id} className="list-item" aria-pressed={selected}
-                onClick={() => {
-                  haptic();
-                  setLines((ls) => ls.map((l) => (l.key === staffFor ? { ...l, staffId: d.id } : l)));
-                  setStaffFor(null);
-                }}>
-                <span className="grow title">{d.display_name}{d.id === me.id ? ` (${t('me')})` : ''}</span>
-                {selected && <Check className="text-success" />}
-              </button>
-            );
-          })}
-        </div>
-      </Sheet>
+      {staffFor != null && (
+        <StaffSheet doers={doers} meId={me.id} title={staffFor === 'all' ? t('log_staff_all') : t('log_done_by')}
+          value={staffFor === 'all' ? lines[0]?.staffIds ?? [] : lines.find((l) => l.key === staffFor)?.staffIds ?? []}
+          onDone={setStaff} onClose={() => setStaffFor(null)} />
+      )}
+
+      <Confirm open={clearing} onClose={() => setClearing(false)} danger title={t('log_clear_title')} body={t('log_clear_body')}
+        confirmLabel={t('log_clear_yes')} onConfirm={() => { setClearing(false); reset(); }} />
 
       {collectOpen && tenDigits && (
         <CollectSheet phone={tenDigits} name={client.trim() || owedRows[0]?.client_name || null} owed={owed}
@@ -604,6 +663,44 @@ export default function LogVisitPage() {
       )}
       {reviewPrompt}
     </>
+  );
+}
+
+/** Who did it: one tap picks one person; the switch at the bottom allows several. */
+function StaffSheet({ doers, meId, title, value, onDone, onClose }: {
+  doers: Profile[]; meId: string; title: string; value: string[]; onDone: (ids: string[]) => void; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [many, setMany] = useState(value.length > 1);
+  const [ids, setIds] = useState(value);
+  const tap = (id: string) => {
+    haptic();
+    if (!many) onDone([id]);
+    else setIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  };
+  return (
+    <Sheet open onClose={onClose} title={title}>
+      <div className="stack">
+        <div className="list">
+          {doers.map((d) => (
+            <button key={d.id} className="list-item" aria-pressed={ids.includes(d.id)} onClick={() => tap(d.id)}>
+              <Initials name={d.display_name} />
+              <span className="grow title">{d.display_name}{d.id === meId ? ` (${t('me')})` : ''}</span>
+              {ids.includes(d.id) && <Check className="text-success" />}
+            </button>
+          ))}
+        </div>
+        {doers.length > 1 && (
+          <CheckRow checked={many} label={t('log_staff_many')} sub={t('log_staff_many_sub')}
+            onChange={(v) => { setMany(v); if (!v) setIds(ids.slice(0, 1)); }} />
+        )}
+        {many && (
+          <button className="btn btn-primary btn-lg btn-block" disabled={ids.length === 0} onClick={() => onDone(ids)}>
+            <Check /> {t('done')}
+          </button>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
@@ -621,23 +718,42 @@ function ReviewPrompt({ r, onDone }: { r: { phone: string; name: string | null }
 }
 
 /** The services of one category (or search) as tap-to-add cards with their own icons. */
-function ServiceGrid({ items, countOf, onTap }: {
-  items: Service[]; countOf: (id: string) => number; onTap: (s: Service) => void;
+function ServiceGrid({ items, countOf, toneOf, onAdd, onRemove }: {
+  items: Service[]; countOf: (id: string) => number; toneOf: (s: Service) => Tone; onAdd: (s: Service) => void; onRemove: (s: Service) => void;
 }) {
   const { t, lang } = useI18n();
+  const pictures = picturesHelp(items);
   return (
     <div className="svc-grid stagger">
       {items.map((s) => {
         const n = countOf(s.id);
         // 'Rica wax · Full arms': the kind on a small line, the part in bold.
         const [kind, part] = nameOf(s, lang).split(' · ');
-        return (
-          <button key={s.id} className={n ? 'svc-card picked' : 'svc-card'} aria-pressed={n > 0} onClick={() => onTap(s)}>
-            <span className="svc-icon"><ServiceIcon name={iconFor(s.name_en)} size={21} /></span>
+        const face = (
+          <>
+            {pictures && <span className="svc-icon"><ServiceIcon name={iconFor(s.name_en)} size={28} /></span>}
             {part && <span className="svc-kicker">{kind}</span>}
             <span className="svc-name">{part ?? kind}</span>
+          </>
+        );
+        // Chosen: minus and plus, so a second tap can't quietly add it twice.
+        if (n > 0) {
+          const name = nameOf(s, lang);
+          return (
+            <div key={s.id} className="svc-card picked" data-tone={toneOf(s)} role="group" aria-label={name}>
+              {face}
+              <div className="svc-step">
+                <button type="button" aria-label={`${t('log_one_less')}: ${name}`} onClick={() => onRemove(s)}><Minus /></button>
+                <strong className="num">{n}</strong>
+                <button type="button" aria-label={`${t('log_one_more')}: ${name}`} onClick={() => onAdd(s)}><Plus /></button>
+              </div>
+            </div>
+          );
+        }
+        return (
+          <button key={s.id} className="svc-card" data-tone={toneOf(s)} onClick={() => onAdd(s)}>
+            {face}
             <span className="svc-price num">{priceLabel(s, t('from'))}</span>
-            {n > 0 && <span className="tile-check" key={n} aria-label={t('log_added')}><Check size={14} />{n > 1 ? n : ''}</span>}
           </button>
         );
       })}

@@ -9,7 +9,7 @@ import { formatINR } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
 import type { VisitWithLines } from '../../lib/types';
 import { formatPhone } from '../../lib/whatsapp';
-import { payModeLabel } from './data';
+import { doneBy, payModeLabel } from './data';
 
 const CANCEL_WINDOW_MS = 15 * 60_000;
 
@@ -44,7 +44,7 @@ export function VisitCard({ v, showCreator, canCancel }: {
           <li key={l.id} className="row-between small">
             <span className="grow">
               {l.service_name}
-              <span className="muted"> · {nameOf(l.staff_id)}</span>
+              <span className="muted"> · {doneBy(l).map(nameOf).join(' + ')}</span>
             </span>
             <span className="num" style={{ textAlign: 'right' }}>
               {l.price < l.list_price && <s className="muted" style={{ marginRight: 6 }}>{formatINR(l.list_price)}</s>}
