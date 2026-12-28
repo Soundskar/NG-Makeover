@@ -1,3 +1,4 @@
+import { notebookDay } from '../salon/notebook';
 import { isCurrent as cardCurrent, membershipsBoard } from '../memberships/data';
 import { isCurrent, isOpen, offersBoard } from '../offers/data';
 import { addDays, daysUntilBirthday, todayIST, weekdayOf } from '../../lib/dates';
@@ -401,9 +402,25 @@ async function memberships({ name, today }: Asked) {
   };
 }
 
+/** The evening check: where the notebook and the bills differ. */
+async function notebook({ from }: Asked) {
+  const [d, team] = await Promise.all([notebookDay(from), supabase.from('profiles').select('id, display_name')]);
+  const names = new Map((must(team) as { id: string; display_name: string }[]).map((p) => [p.id, p.display_name]));
+  const who = (ids: string[]) => ids.map((id) => names.get(id) ?? '?');
+  return {
+    day: from, photos: d.pages.length, photos_not_read_yet: d.pages.filter((p) => p.status === 'waiting').length,
+    matching: d.items.filter((i) => i.state === 'match').length,
+    ...listed(d.items.filter((i) => i.state !== 'match').map((i) => ({
+      problem: { only_book: 'in the notebook, not in the app', only_app: 'in the app, not in the notebook', different: 'different', unsure: 'hard to read', match: '' }[i.state],
+      client: i.client, services: i.services, staff: who(i.staff), amount: i.amount,
+      differences: i.diffs.map((x) => (x.what === 'staff' ? { what: 'staff', notebook: who(x.book), app: who(x.app) } : x)),
+    })), 'to_look_at'),
+  };
+}
+
 export const LOOKUPS = {
   today, bookings, sales, bills, staff, clients, call_back: callBack, udhaar, day_closing: dayClosing,
-  students, fees, classes, prices, studio, changes, offers, memberships,
+  students, fees, classes, prices, studio, changes, offers, memberships, notebook,
 } satisfies Record<string, (a: Asked) => Promise<Row>>;
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);

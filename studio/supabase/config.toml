@@ -9,14 +9,17 @@ enable_signup = false
 [functions.manage-staff]
 verify_jwt = true
 
+[functions.read-notebook]
+verify_jwt = true
+
 # Called by the Google Sheet (IMPORTDATA), which can't log in: it checks its own secret key instead.
 [functions.sheet-feed]
 verify_jwt = false
 
-# Open while the voice screen is only practice; the function has its own switch (OPEN_FOR_TESTING).
+# The function checks the login itself.
 [functions.voice-token]
 verify_jwt = false
 
-# Temporary: signs visitors in as Guest while the app is rebuilt (it has its own OPEN switch).
+# Closed: it only switches the old Guest off.
 [functions.open-login]
 verify_jwt = false

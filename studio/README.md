@@ -20,6 +20,19 @@ The plan this is built from is in [PLAN.md](PLAN.md).
   resets PINs and switches people off from **More → Team & logins**, through
   the `manage-staff` Edge Function.
 
+## Notebook check
+
+At the end of the day staff photograph the notebook page (My day or Salon →
+Notebook check). `read-notebook` keeps the photo in the private `notebook` bucket,
+asks Gemini to read it, and `compare.ts` (plain rules, no AI) finds where it differs
+from the day's bills. Nothing ever changes a bill. Staff can check today and
+yesterday and see only their own work; only an owner can leave a photo out, and it
+is kept. If Gemini is busy or the free limit is used up, the photo waits and can be
+read again. Client names go to Gemini on the free plan (the owner's decision), so
+don't write phone numbers in the notebook. The photos are not in the Excel backup.
+
+Deploy with `npx supabase functions deploy read-notebook`; it uses `GEMINI_API_KEY`.
+
 ## The old open entry
 
 Until 29 Dec 2026 the app opened without a login, as a shared "Guest" owner. That

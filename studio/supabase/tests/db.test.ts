@@ -141,6 +141,13 @@ describe('salon log', () => {
     expect(lines.map((l) => l.list_price)).toEqual([350, 30]);
   });
 
+  it('keeps notebook pages and the day\'s bills on the server', async () => {
+    for (const who of ['anon', 'staff', 'owner'] as const) {
+      await expect(as(who, `select * from notebook_pages`)).rejects.toThrow(/permission denied/);
+      await expect(as(who, `select notebook_bills(today_ist())`)).rejects.toThrow(/permission denied/);
+    }
+  });
+
   it('staff see only their own entries; the owner sees all', async () => {
     expect(await as('staff', `select id from visits`)).toHaveLength(1);
     expect(await as('staff', `select id from visit_lines`)).toHaveLength(2);

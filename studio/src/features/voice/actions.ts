@@ -1247,7 +1247,7 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
 }
 
 export const SCREENS: Record<string, string> = {
-  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', offers: '/offers', memberships: '/memberships', call_back: '/salon/callback',
+  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', notebook_check: '/salon/notebook', offers: '/offers', memberships: '/memberships', call_back: '/salon/callback',
   bookings: '/bookings', new_booking: '/bookings/new', clients: '/clients', reports: '/reports', classes: '/classes', students: '/students', new_student: '/students/new', fees: '/fees',
   more: '/more', prices: '/more/catalog', courses: '/more/courses', team: '/more/team', class_times_and_holidays: '/more/slots', studio: '/more/studio', backup: '/more/backup', history: '/more/history', my_account: '/account',
 };
@@ -1259,7 +1259,7 @@ async function openScreen(a: Row, c: Ctx): Promise<Row> {
   if (screen === 'students' && given(a.name)) path = `/students/${(await studentFrom({ student: a.name })).id}`;
   const day = realDay(a.day);
   if (day && screen === 'bookings') path += `?d=${day}`;
-  if (day && (screen === 'salon_today' || screen === 'close_day')) path += `?day=${day}`;
+  if (day && (screen === 'salon_today' || screen === 'close_day' || screen === 'notebook_check')) path += `?day=${day}`;
   c.go(path);
   return { opened: screen, note: 'She can see it now. Say so in a few words.' };
 }

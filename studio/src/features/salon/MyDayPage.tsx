@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { NotebookPen, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useMe, useTeamNames } from '../../auth/auth';
 import { Empty, Loaded, Money, Page, TopBar } from '../../components/ui';
@@ -67,6 +67,7 @@ export default function MyDayPage() {
         </Loaded>
 
         <Link to="/salon/new" className="btn btn-gold btn-block"><Plus /> {t('nav_new_entry')}</Link>
+        <Link to="/salon/notebook" className="btn btn-secondary btn-block"><NotebookPen /> {t('book_title')}</Link>
       </Page>
     </>
   );

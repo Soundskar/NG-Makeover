@@ -121,6 +121,7 @@ const TOPICS: Record<string, string> = {
   studio: 'weekly off, holidays, class times, last backup',
   offers: 'offers (packages) running now, their rules, which clients are on each, what each has had, what is left, paid and still to pay; name can be a client or an offer',
   memberships: 'membership cards: the kinds, who has one, their discount and benefits, and whose is ending soon; name can be a client, a card or a card number',
+  notebook: 'the evening check of one day (from): what in the photographed notebook page does not match the bills in the app',
   changes: 'who changed what in the app between two dates; name is the person who did it',
 };
 
@@ -316,7 +317,7 @@ const helperTools = [
     text: text('For own_words: what she wants to say, in polite English unless she asks for Hindi. Add nothing.'),
   }, ['kind', 'to']),
   tool('open_screen', 'Opens a screen of the app for her. Changes nothing.', {
-    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'offers', 'memberships', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
+    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'notebook_check', 'offers', 'memberships', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
     name: text('For clients or students: whose page.'), day: text(`For bookings, salon_today or close_day: which day ${DATE}.`),
   }, ['screen']),
   tool('finish', 'Saves what is on her screen, after she has heard it and clearly said yes. Or forgets it.', {

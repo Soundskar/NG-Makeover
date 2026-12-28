@@ -39,6 +39,7 @@ const CoursesPage = lazy(() => import('./features/settings/CoursesPage'));
 const TeamPage = lazy(() => import('./features/settings/TeamPage'));
 const SlotsPage = lazy(() => import('./features/settings/SlotsPage'));
 const BackupPage = lazy(() => import('./features/settings/BackupPage'));
+const NotebookPage = lazy(() => import('./features/salon/NotebookPage'));
 const VoicePage = lazy(() => import('./features/voice/VoicePage'));
 const HistoryPage = lazy(() => import('./features/settings/HistoryPage'));
 
@@ -86,6 +87,7 @@ export function App() {
 
         {owner && <Route path="morning" element={<MorningPage />} />}
         {staff && <Route path="salon/new" element={<LogVisitPage />} />}
+        {staff && <Route path="salon/notebook" element={<NotebookPage />} />}
         {staff && <Route path="my-day" element={<MyDayPage />} />}
         {owner && <Route path="salon" element={<SalonDayPage />} />}
         {owner && <Route path="salon/close" element={<CloseDayPage />} />}
