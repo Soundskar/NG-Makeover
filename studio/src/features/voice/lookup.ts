@@ -7,7 +7,7 @@ import { closestNames, sameName } from './names';
 // so it sees what she can see and nothing more. It only reads: nothing in this
 // file may add, change or delete anything.
 
-type Row = Record<string, any>;
+export type Row = Record<string, any>;
 export interface LookupArgs { from?: string; to?: string; name?: string }
 interface Asked { from: string; to: string; name: string; today: string; dated: boolean }
 
@@ -16,7 +16,7 @@ const PAGE = 1000;
 const SHOW = 40;
 
 /** Every row of a query. Supabase hands out at most 1,000 at a time. */
-async function all(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<Row[]> {
+export async function all(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<Row[]> {
   const out: Row[] = [];
   for (;;) {
     const rows = must(await page(out.length, out.length + PAGE - 1)) as Row[];
@@ -34,10 +34,10 @@ function listed(rows: Row[], key = 'items'): Row {
   return { count: rows.length, [key]: rows.slice(0, SHOW).map(tidy), ...(rows.length > SHOW && { note: `Only the first ${SHOW} of ${rows.length} are listed. Say so.` }) };
 }
 const total = (rows: Row[], k: string) => rows.reduce((s, r) => s + (r[k] ?? 0), 0);
-const hhmm = (t: string | null | undefined) => t?.slice(0, 5);
+export const hhmm = (t: string | null | undefined) => t?.slice(0, 5);
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-async function people(): Promise<Row[]> {
+export async function people(): Promise<Row[]> {
   return all((a, b) => supabase.from('profiles').select('*').order('id').range(a, b));
 }
 const namer = (team: Row[]) => (id: string | null) => (id ? team.find((p) => p.id === id)?.display_name as string | undefined : undefined);
@@ -375,7 +375,7 @@ export const LOOKUPS = {
   students, fees, classes, prices, studio, changes,
 } satisfies Record<string, (a: Asked) => Promise<Row>>;
 
-const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
+export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
 
 export async function lookUp(topic: unknown, args: LookupArgs): Promise<Row> {
   if (typeof topic !== 'string' || !Object.hasOwn(LOOKUPS, topic)) return { error: 'No such topic.' };

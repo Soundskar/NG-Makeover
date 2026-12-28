@@ -6,6 +6,7 @@ import { BottomNav } from './components/BottomNav';
 import { Splash } from './components/ErrorBoundary';
 import { OfflineBanner, PullToRefresh, Skeleton } from './components/ui';
 import { configured } from './lib/supabase';
+import { AssistantBar, AssistantProvider } from './features/voice/Assistant';
 import type { Profile } from './lib/types';
 
 // Each area loads on first visit so the app opens fast on older phones.
@@ -38,17 +39,19 @@ const BackupPage = lazy(() => import('./features/settings/BackupPage'));
 const VoicePage = lazy(() => import('./features/voice/VoicePage'));
 const HistoryPage = lazy(() => import('./features/settings/HistoryPage'));
 
-function Shell() {
-  return (
+function Shell({ owner }: { owner: boolean }) {
+  const screens = (
     <div className="shell">
       <OfflineBanner />
       <PullToRefresh />
       <Suspense fallback={<div className="page"><Skeleton variant="cards" rows={3} /></div>}>
         <Outlet />
       </Suspense>
+      {owner && <AssistantBar />}
       <BottomNav />
     </div>
   );
+  return owner ? <AssistantProvider>{screens}</AssistantProvider> : screens;
 }
 
 function homeFor(p: Profile): string {
@@ -85,7 +88,7 @@ export function App() {
 
   return (
     <Routes>
-      <Route element={<Shell />}>
+      <Route element={<Shell owner={owner} />}>
         <Route index element={owner ? <HomePage /> : <Navigate to={home} replace />} />
         <Route path="account" element={<AccountPage />} />
 

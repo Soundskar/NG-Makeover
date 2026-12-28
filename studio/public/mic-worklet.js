@@ -1,5 +1,5 @@
 // Turns the phone's microphone sound into what Gemini expects: 16,000 samples a
-// second, 16-bit, one channel, in pieces of a tenth of a second. A plain file in
+// second, 16-bit, one channel, in pieces of 40 ms (small pieces, quick answers). A plain file in
 // public/ because the app's security rules only allow scripts served from the app.
 class MicWorklet extends AudioWorkletProcessor {
   constructor() {
@@ -9,7 +9,7 @@ class MicWorklet extends AudioWorkletProcessor {
     this.count = 0;
     this.next = this.step;
     this.seen = 0;
-    this.out = new Int16Array(1600);
+    this.out = new Int16Array(640);
     this.n = 0;
   }
 
@@ -28,7 +28,7 @@ class MicWorklet extends AudioWorkletProcessor {
         this.next += this.step;
         if (this.n === this.out.length) {
           this.port.postMessage(this.out.buffer, [this.out.buffer]);
-          this.out = new Int16Array(1600);
+          this.out = new Int16Array(640);
           this.n = 0;
         }
       }

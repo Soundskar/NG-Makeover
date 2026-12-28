@@ -1,42 +1,77 @@
-import { Mic, Square } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Check, MessageCircle, Mic, Square, X } from 'lucide-react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../auth/auth';
 import { useToast } from '../../components/ui';
 import { errorText, useI18n, type TKey } from '../../i18n/i18n';
-import { todayIST, weekdayOf } from '../../lib/dates';
 import { haptic } from '../../lib/haptics';
+import type { Plan } from './actions';
 import { VoiceAgent, type VoiceState } from './agent';
-import { lookUp } from './lookup';
 
 const stateText: Record<VoiceState, TKey> = {
   off: 'ask_title', connecting: 'voice_connecting', listening: 'voice_listening', thinking: 'voice_thinking', speaking: 'voice_speaking',
 };
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const EXAMPLES: TKey[] = ['ask_eg_bookings', 'ask_eg_income', 'ask_eg_fees'];
 
-/** The first thing on Home: she taps the mic, asks anything in Hindi, and it answers from the app's data. */
-export function Assistant() {
-  const { t } = useI18n();
+interface Conversation {
+  state: VoiceState;
+  heard: string;
+  said: string;
+  plan: Plan | null;
+  start: (question?: string) => void;
+  stop: () => void;
+  save: () => void;
+  drop: () => void;
+}
+const Ctx = createContext<Conversation | null>(null);
+
+// These load after the app has opened, and are ready by the time she needs them.
+const tools = () => Promise.all([import('./lookup'), import('./actions')]);
+
+/** Holds the conversation above the screens, so it carries on when a screen opens. */
+export function AssistantProvider({ children }: { children: ReactNode }) {
+  const { t, lang } = useI18n();
+  const { profile } = useAuth();
   const toast = useToast();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const [state, setState] = useState<VoiceState>('off');
   const [heard, setHeard] = useState('');
   const [said, setSaid] = useState('');
+  const [plan, setPlan] = useState<Plan | null>(null);
   const agent = useRef<VoiceAgent | null>(null);
-  const on = state !== 'off';
+  // The language can be changed, and screens opened, in the middle of a conversation.
+  const now = useRef({ t, lang, navigate, me: profile?.id ?? '' });
+  now.current = { t, lang, navigate, me: profile?.id ?? '' };
 
   const start = (question?: string) => {
     if (agent.current) return;
     haptic();
     setHeard(question ?? '');
     setSaid('');
-    const today = todayIST();
+    const ready = tools();
+    ready.catch(() => undefined); // a failed load is reported when a tool is used
     const a = new VoiceAgent({
       onState: setState,
       onHeard: (words) => { setHeard(words); setSaid(''); },
       onSaid: setSaid,
-      lookUp: ({ topic, from, to, name }) => lookUp(topic, { from: from as string, to: to as string, name: name as string }),
-      opening: `(From the app: today is ${DAYS[weekdayOf(today)]}, ${today}. ${question
-        ? `She tapped this question, answer it now: "${question}")`
-        : 'She just tapped the mic. Say namaste and ask what she would like to know, in one short sentence. Do not look anything up yet.)'}`,
+      helper: {
+        lookUp: async (x) => (await ready)[0].lookUp(x.topic, { from: x.from as string, to: x.to as string, name: x.name as string }),
+        act: async (name, x) => {
+          const { t: words, lang: l, me } = now.current;
+          return (await ready)[1].act(name, x, { t: words, lang: l, me, go: (path) => now.current.navigate(path) });
+        },
+        onPlan: (p) => { setPlan(p); if (p) haptic(); },
+        onSaved: (p, error) => {
+          void qc.invalidateQueries();
+          if (p.link && !error) return;
+          haptic(error ? 'tap' : 'success');
+          const { t: words } = now.current;
+          toast(error ? { kind: 'error', text: `${words('do_failed')}: ${errorText(error, words)}` } : { kind: 'success', text: `${words(p.title)}: ${words('do_saved')}` });
+        },
+      },
+      ...(question && { opening: `(From the app: she tapped this question, answer it now: "${question}")` }),
       onEnd: (problem, error) => {
         agent.current = null;
         if (problem === 'mic') toast({ text: t('voice_err_mic'), kind: 'error' });
@@ -48,7 +83,7 @@ export function Assistant() {
     void a.start();
   };
 
-  // Hang up when she leaves Home or puts the phone away.
+  // Hang up when she puts the phone away.
   useEffect(() => {
     const hide = () => document.hidden && agent.current?.stop();
     document.addEventListener('visibilitychange', hide);
@@ -58,25 +93,104 @@ export function Assistant() {
     };
   }, []);
 
+  const value = {
+    state, heard, said, plan, start,
+    stop: () => agent.current?.stop(),
+    save: () => void agent.current?.saveByTap(),
+    drop: () => agent.current?.dropByTap(),
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+function useConversation(): Conversation {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useConversation outside AssistantProvider');
+  return v;
+}
+
+/** What it is about to do. It waits for "haan", or a tap. */
+function PlanCard({ plan, save, drop }: { plan: Plan; save: () => void; drop: () => void }) {
+  const { t } = useI18n();
   return (
-    <section className="ask" data-state={state} aria-label={t('ask_title')}>
-      <button className="ask-main" onClick={() => (on ? agent.current?.stop() : start())}>
-        <span className="ask-mic">{on ? <Square /> : <Mic />}</span>
-        <span className="grow">
-          <span className="ask-title" role="status">{t(stateText[state])}</span>
-          <span className="ask-sub">{t(on ? 'ask_stop' : 'ask_sub')}</span>
-        </span>
-      </button>
-      {on ? (heard || said) && (
-        <div className="ask-words" lang="hi">
-          {heard && <p className="ask-heard">{heard}</p>}
-          {said && <p>{said}</p>}
-        </div>
+    <div className="ask-plan" role="group" aria-label={t(plan.title)}>
+      <div className="row-between">
+        <strong>{t(plan.title)}</strong>
+        <button className="icon-btn" aria-label={t('close')} onClick={drop}><X /></button>
+      </div>
+      <ul>{plan.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      {plan.link ? (
+        <a className="btn btn-whatsapp btn-lg btn-block" href={plan.link} target="_blank" rel="noopener" onClick={save}>
+          <MessageCircle /> {t('do_open_whatsapp')}
+        </a>
+      ) : (
+        <>
+          <button className="btn btn-primary btn-lg btn-block" onClick={save}><Check /> {t('save')}</button>
+          <span className="ask-or">{t('do_or_say')}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Words({ heard, said }: { heard: string; said: string }) {
+  if (!heard && !said) return null;
+  return (
+    <div className="ask-words" lang="hi">
+      {heard && <p className="ask-heard">{heard}</p>}
+      {said && <p>{said}</p>}
+    </div>
+  );
+}
+
+function MicButton({ c }: { c: Conversation }) {
+  const { t } = useI18n();
+  const on = c.state !== 'off';
+  return (
+    <button className="ask-main" onClick={() => (on ? c.stop() : c.start())}>
+      <span className="ask-mic">{on ? <Square /> : <Mic />}</span>
+      <span className="grow">
+        <span className="ask-title" role="status">{t(stateText[c.state])}</span>
+        <span className="ask-sub">{t(on ? 'ask_stop' : 'ask_sub')}</span>
+      </span>
+    </button>
+  );
+}
+
+/** The first thing on Home: she taps the mic and says what she wants, in Hindi. */
+export function Assistant() {
+  const { t } = useI18n();
+  const c = useConversation();
+  useEffect(() => { void tools().catch(() => undefined); }, []);
+  return (
+    <section className="ask" data-state={c.state} aria-label={t('ask_title')}>
+      <MicButton c={c} />
+      {c.state !== 'off' ? (
+        <>
+          <Words heard={c.heard} said={c.said} />
+          {c.plan && <PlanCard plan={c.plan} save={c.save} drop={c.drop} />}
+        </>
       ) : (
         <div className="ask-examples">
-          {EXAMPLES.map((k) => <button key={k} onClick={() => start(t(k))}>{t(k)}</button>)}
+          {EXAMPLES.map((k) => <button key={k} onClick={() => c.start(t(k))}>{t(k)}</button>)}
         </div>
       )}
     </section>
+  );
+}
+
+/** On every other screen, only while a conversation is on. */
+export function AssistantBar() {
+  const { t } = useI18n();
+  const { pathname } = useLocation();
+  const c = useConversation();
+  if (c.state === 'off' || pathname === '/') return null;
+  return (
+    <>
+      <div className="ask-space" />
+      <section className="ask ask-bar" data-state={c.state} aria-label={t('ask_title')}>
+        <MicButton c={c} />
+        {c.plan ? <PlanCard plan={c.plan} save={c.save} drop={c.drop} /> : <Words heard={c.said ? '' : c.heard} said={c.said} />}
+      </section>
+    </>
   );
 }

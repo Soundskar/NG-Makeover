@@ -1,9 +1,10 @@
 // Gives the phone a short-lived pass to talk to Gemini. The real Gemini
 // key stays here as a Supabase secret and never reaches the app. Each pass opens
-// one conversation, must be used within a minute, and stops working after ten.
+// one conversation, must be used within a minute, and stops working after ten
+// (thirty for the assistant on Home).
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { assistantSetup, MODEL, setup } from './setup.ts';
+import { assistantSetup, helperSetup, MODEL, setup } from './setup.ts';
 
 // The practice screen works without a login; the assistant on Home never does. Set
 // this to false, and deploy again, before a paid Gemini key or real client messages go in.
@@ -30,7 +31,9 @@ Deno.serve(async (req) => {
 
   try {
     const { mode } = await req.json().catch(() => ({})) as { mode?: string };
-    const assistant = mode === 'assistant';
+    // 'assistant' only looks things up: phones that haven't updated yet still ask for it.
+    const helper = mode === 'helper';
+    const assistant = helper || mode === 'assistant';
     if (OPEN_FOR_TESTING && !assistant) {
       const hourAgo = Date.now() - 3_600_000;
       recent = recent.filter((t) => t > hourAgo);
@@ -58,9 +61,9 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         uses: 1,
         newSessionExpireTime: inMinutes(1),
-        expireTime: inMinutes(10),
+        expireTime: inMinutes(helper ? 30 : 10),
         // No fieldMask: everything in setup is locked, the phone can't override it.
-        bidiGenerateContentSetup: assistant ? assistantSetup : setup,
+        bidiGenerateContentSetup: helper ? helperSetup(new Date()) : assistant ? assistantSetup : setup,
       }),
     });
     if (!res.ok) {
