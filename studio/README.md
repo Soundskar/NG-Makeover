@@ -99,6 +99,13 @@ While it is only practice, `/voice` opens without a login. Before real messages
 or a paid key go in, remove the `/voice` exception in `src/App.tsx`, set
 `OPEN_FOR_TESTING` to false in `voice-token/index.ts`, and deploy both again.
 
+## Login list
+
+Each employee's username and PIN is kept in `staff_logins`, so the owner can look
+it up on **More → Team & logins**. Owners' own PINs are never kept. The private
+"NG Studio logins" sheet reads the same list with `tab=logins` and a key of its
+own, `LOGIN_SHEET_KEY`. Anyone who can open that sheet can log in as any employee.
+
 ## Google Sheet of records
 
 The Google Sheet "NG Studio records" has tabs for Students, Daily log, Monthly

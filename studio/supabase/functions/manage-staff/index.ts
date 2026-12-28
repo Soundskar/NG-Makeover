@@ -59,7 +59,22 @@ Deno.serve(async (req) => {
       if (body.action === 'update' && !(await withoutLogin(body.user_id))) return json({ error: 'This person has a real login, so they cannot be changed while the app is open without a login.' }, 403);
     }
 
+    /** Keeps an employee's PIN on the owner's login list. An owner's is never kept. */
+    const keepPin = async (id: string, pin: string, owner: boolean) => {
+      const { error } = owner
+        ? await admin.from('staff_logins').delete().eq('user_id', id)
+        : await admin.from('staff_logins').upsert({ user_id: id, pin, set_at: new Date().toISOString() });
+      if (error) throw new Refusal('The PIN works, but it could not be added to the login list. Please set the PIN again.');
+    };
+
     switch (body.action) {
+      // Guest never gets here: see above.
+      case 'logins': {
+        const { data, error } = await admin.from('staff_logins').select('user_id, pin');
+        if (error) throw error;
+        return json({ logins: data });
+      }
+
       case 'create': {
         const { username, pin, display_name, is_owner, is_trainer, is_staff, language, phone } = body;
         if (!usernameOk(username)) throw new Refusal('Username must be 3 to 20 small letters or numbers.');
@@ -87,6 +102,7 @@ Deno.serve(async (req) => {
           await admin.auth.admin.deleteUser(created.user.id);
           throw new Refusal(pErr.message);
         }
+        if (!noLogin) await keepPin(created.user.id, pin, !!is_owner);
         return json({ id: created.user.id, no_login: noLogin });
       }
 
@@ -95,11 +111,12 @@ Deno.serve(async (req) => {
         if (!pinOk(pin)) throw new Refusal('PIN must be at least 6 digits.');
         // Their first PIN is what gives them a login, unless they are switched off.
         const first = await withoutLogin(user_id);
-        const { data: who } = await admin.from('profiles').select('active').eq('id', user_id).maybeSingle();
+        const { data: who } = await admin.from('profiles').select('active, is_owner').eq('id', user_id).maybeSingle();
         const { error } = await admin.auth.admin.updateUserById(user_id, {
           password: pin, ...(first && { app_metadata: { no_login: false }, ban_duration: who?.active ? 'none' : BANNED_FOREVER }),
         });
         if (error) throw new Refusal(error.message);
+        await keepPin(user_id, pin, who?.is_owner !== false);
         return json({ ok: true });
       }
 

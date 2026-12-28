@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight, KeyRound, Power, Share2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { useMe, useTeam } from '../../auth/auth';
@@ -153,6 +153,15 @@ function AddSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The PINs on the login list. Only a real owner login gets them, so nothing shows for Guest. */
+function useLogins() {
+  return useQuery({
+    queryKey: ['team', 'logins'],
+    queryFn: async () => ((await manage({ action: 'logins' })) as { logins: { user_id: string; pin: string }[] }).logins,
+    retry: false,
+  });
+}
+
 function PersonSheet({ person, onClose }: { person: Profile; onClose: () => void }) {
   const me = useMe();
   const { t } = useI18n();
@@ -163,6 +172,7 @@ function PersonSheet({ person, onClose }: { person: Profile; onClose: () => void
   const [roles, setRoles] = useState({ is_owner: person.is_owner, is_trainer: person.is_trainer, is_staff: person.is_staff });
   const [pin, setPin] = useState('');
   const self = person.id === me.id;
+  const kept = useLogins().data?.find((l) => l.user_id === person.id)?.pin;
 
   const done = (text: string) => {
     qc.invalidateQueries({ queryKey: ['team'] });
@@ -184,6 +194,18 @@ function PersonSheet({ person, onClose }: { person: Profile; onClose: () => void
   return (
     <Sheet open onClose={onClose} title={person.display_name}>
       <div className="stack-lg">
+        {kept && (
+          <div className="stack">
+            <div className="card stack" style={{ gap: 4 }}>
+              <span className="muted small">{t('username')}</span><strong className="num" style={{ fontSize: '1.25rem' }}>{person.username}</strong>
+              <span className="muted small">{t('pin')}</span><strong className="num" style={{ fontSize: '1.25rem', letterSpacing: '0.15em' }}>{kept}</strong>
+            </div>
+            <a className="btn btn-whatsapp btn-block" target="_blank" rel="noopener"
+              href={waShareLink(t('team_share_msg', { name: person.display_name.split(' ')[0] ?? person.display_name, url: window.location.origin, username: person.username, pin: kept }))}>
+              <Share2 /> {t('team_share')}
+            </a>
+          </div>
+        )}
         <div className="stack">
           <Field label={t('full_name')} htmlFor="p-n"><input id="p-n" className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label={t('phone')} htmlFor="p-ph"><PhoneInput id="p-ph" value={phone} onChange={setPhone} /></Field>

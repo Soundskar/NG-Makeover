@@ -903,3 +903,25 @@ describe('the business sheet', () => {
     expect(prices.length - 1).toBe(76);
   });
 });
+
+describe('login list', () => {
+  it('lists employees for the server only, and never an owner', async () => {
+    await su(`insert into staff_logins (user_id, pin) values ($1, '123456')`, [U.staff]);
+    for (const who of ['owner', 'staff', 'anon'] as const) {
+      await expect(as(who, `select * from staff_logins`)).rejects.toThrow(/permission denied/);
+      await expect(as(who, `select sheet_logins()`)).rejects.toThrow(/permission denied/);
+    }
+    const rows = async () => {
+      await db.exec('set role service_role');
+      try { return (await db.query<{ f: string[][] }>('select sheet_logins() as f')).rows[0]!.f; } finally { await db.exec('reset role'); }
+    };
+    const list = await rows();
+    expect(list.find((r) => r[1] === 'pooja')).toEqual(['Pooja', 'pooja', '123456', 'Salon', 'On', null, await today()]);
+    expect(list.find((r) => r[1] === 'rina')![4]).toBe('No password yet');
+    expect(list.some((r) => r[1] === 'namita')).toBe(false);
+
+    await su(`update profiles set is_owner = true where id = $1`, [U.staff]);
+    expect(await su(`select 1 from staff_logins where user_id = $1`, [U.staff])).toHaveLength(0);
+    await su(`update profiles set is_owner = false where id = $1`, [U.staff]);
+  });
+});
