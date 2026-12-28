@@ -33,6 +33,9 @@ describe('a yes to "kar doon?"', () => {
     expect(isClearYes(s, [])).toBe(false);
   });
   it('takes "cancel kar do" only when cancelling is what was asked', () => {
+    for (const yes of ['हाँ बना दो', 'haan bana do', 'हाँ जोड़ दो', 'हाँ दे दो', 'हाँ लिख दो']) expect(isClearYes(yes, [])).toBe(true);
+    expect(isClearYes('हाँ नया बना दो', [])).toBe(false);
+    expect(isClearYes('haan bana do', ['cancel'])).toBe(false);
     expect(isClearYes('haan cancel kar do', ['cancel'])).toBe(true);
     expect(isClearYes('cancel', ['cancel'])).toBe(false);
     expect(isClearYes('kar do')).toBe(false); // sending a message still needs its own yes

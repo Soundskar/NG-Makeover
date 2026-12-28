@@ -9,6 +9,8 @@ const YES_PHRASE = /(^| )(bhej (do|dijiye|dijie|dena|de)|theek hai|thik hai|भ�
 /** "Kar do", "save kar do": a yes to "kar doon?", which is what it asks before saving. */
 const DO_IT = /(^| )(kar (do|dijiye|dijie|dena|de)|karo|kardo|save|कर (दो|दीजिए|दीजिये|देना|दे)|करो|करदो|सेव)( |$)/;
 const DO_WORDS = ['karo', 'kardo', 'save', 'sahi', 'करो', 'करदो', 'सेव', 'सही'].map((w) => w.normalize('NFC'));
+/** "Haan bana do": may sit next to a yes when something is being added or changed, never when it is being cancelled or removed. */
+const MAKE_WORDS = ['bana', 'banao', 'banado', 'jod', 'jodo', 'laga', 'likh', 'likho', 'add', 'renew', 'बना', 'बनाओ', 'बनादो', 'जोड़', 'जोड़ो', 'लगा', 'लिख', 'लिखो', 'ऐड', 'रिन्यू'].map((w) => w.normalize('NFC'));
 const FILLER = new Set(['ji', 'bilkul', 'theek', 'thik', 'hai', 'bhej', 'do', 'dijiye', 'dijie', 'dena', 'de', 'kar', 'ab', 'abhi', 'please', 'it', 'usko', 'use', 'unko', 'unhe',
   'जी', 'बिल्कुल', 'बिलकुल', 'ठीक', 'है', 'भेज', 'दो', 'दीजिए', 'दीजिये', 'देना', 'दे', 'कर', 'अब', 'अभी', 'प्लीज', 'प्लीज़', 'उसको', 'उसे', 'उनको', 'उन्हें'].map((w) => w.normalize('NFC')));
 
@@ -16,7 +18,7 @@ const FILLER = new Set(['ji', 'bilkul', 'theek', 'thik', 'hai', 'bhej', 'do', 'd
 export function isClearYes(heard: string, also?: string[]): boolean {
   const words = heard.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
   if (!words.length || words.length > 8) return false;
-  const extra = also && [...DO_WORDS, ...also.map((w) => w.normalize('NFC'))];
+  const extra = also && [...DO_WORDS, ...(also.length ? [] : MAKE_WORDS), ...also.map((w) => w.normalize('NFC'))];
   if (!words.every((w) => YES.has(w) || FILLER.has(w) || extra?.includes(w))) return false;
   const said = words.join(' ');
   return words.some((w) => YES.has(w)) || YES_PHRASE.test(said) || Boolean(also && DO_IT.test(said));
