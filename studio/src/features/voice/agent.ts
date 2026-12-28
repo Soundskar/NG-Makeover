@@ -255,7 +255,7 @@ export class VoiceAgent {
     return {
       plan_id: id, saved: false, on_her_screen: r.plan.lines, ...(r.plan.careful?.length && { tell_her_first: r.plan.careful }),
       next: r.plan.link ? 'Tell her in Hindi what the message says, and to tap the green WhatsApp button. Only she can send it.'
-        : 'Nothing is saved yet. Say it back in Hindi: every name, amount, date and time. Then ask "Kar doon?" and wait. Only after she says yes, call finish.',
+        : 'NOT saved yet, so do not say it is done, booked, added or changed. Say it back in Hindi as a question: every name, amount, date and time, and end with "Kar doon?". Then wait. Only after she says yes, call finish.',
     };
   }
 

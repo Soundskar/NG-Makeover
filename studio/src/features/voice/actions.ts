@@ -324,9 +324,12 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
   const client = from ? { phone: from.client_phone, name: from.client_name } : who;
 
   const items = list(a.items) as Row[];
+  // "Fifty rupees, cash" for one service is also its price. It is read back to her either way.
+  const said = [a.total, a.cash, a.upi, a.card, a.udhaar].some(given) && items.length === 1 && !given(a.discount) && !given(a.discount_percent)
+    ? whole(a.total, 'The total') ?? sum(['cash', 'upi', 'card', 'udhaar'].map((k) => whole(a[k], 'The payment') ?? 0)) : null;
   const wanted: { service: Service; price: number; staff: Row[] }[] = items.length ? items.map((i) => {
     const service = serviceFrom(i.service, m);
-    const price = whole(i.price, 'The price');
+    const price = whole(i.price, 'The price') ?? (needsPrice(service) && said ? said : null);
     if (price === null && needsPrice(service)) throw new Ask(`${service.name_en} has no fixed price (${priceLabel(service, 'from')}). Ask her how much to charge.`);
     const staff = list(i.staff).map((p) => person(p, team, c.me));
     if (!staff.length) throw new Ask(`Ask her who did ${service.name_en}. The team: ${team.map((p) => p.display_name).join(', ')}.`);
@@ -985,7 +988,7 @@ export async function act(name: string, args: Row, ctx: Ctx): Promise<{ plan: Pl
     if (!Object.hasOwn(ACTIONS, name)) return { answer: { error: 'Unknown tool.' } };
     return { plan: await ACTIONS[name as keyof typeof ACTIONS](args, ctx) };
   } catch (e) {
-    if (e instanceof Ask) return { answer: { nothing_saved: true, ask_her: e.message } };
+    if (e instanceof Ask) return { answer: { nothing_saved: true, nothing_on_her_screen: true, ask_her: e.message } };
     throw e;
   }
 }

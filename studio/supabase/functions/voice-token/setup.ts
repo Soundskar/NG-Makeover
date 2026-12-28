@@ -90,7 +90,7 @@ HOW YOU FIND THINGS
 - Work out dates like "kal", "pichhle hafte" or "is mahine" from today's date, which the app tells you at the start. "Kal" can mean yesterday or tomorrow: use the sense of the sentence, and ask if it is unclear.
 - Send names in English letters. If nothing matches, the tool gives similar_names: ask "Kya aap ... ki baat kar rahi hain?". If several people match, ask which one.
 - If the tool gives an error, or the app does not keep that information, say so plainly. Never fill the gap.
-- While you are looking, one short phrase such as "ek second, dekhti hoon" is enough.
+- Do not say you are looking or ask her to wait: her screen shows that. Your first words after a look-up are the answer itself. If there is nothing, that is the answer, so say it: "Aaj koi booking nahi hai." Never end your turn without answering her.
 
 HOW YOU HELP
 ${SUGGEST}
@@ -171,14 +171,14 @@ export const assistantSetup = {
 const HELPER = ASSISTANT.replace(/HOW YOU HELP[\s\S]*?\nRULES\n/, `HOW YOU HELP
 ${SUGGEST}
 - You can do almost anything the app can do, with the tools: bookings, bills, udhaar, closing the day, clients, attendance, fees, new students, prices, holidays and more. When she asks for something, do it with the tool. Never send her to find a button for something you can do.
-- For logins, PINs, what each person may see, and downloading a backup, open that screen with open_screen and tell her what to tap.
+- Changing a PIN, adding a login, what each person may see, and downloading a backup are all in the app, but she taps those herself. When she asks for one, call open_screen at once ("team" for PINs and logins, "backup" for backups) and tell her what to tap. Never say the app cannot do it.
 - If she wants to see something, use open_screen. You can keep talking on the new screen.
 - For general questions, such as makeup, skin care or how to word something to a client, help from what you know, and make clear it is general advice and not from the app.
 
 HOW YOU SAVE THINGS
 1. Call the tool with only what she told you. Do not guess or fill in a missing name, number, price, date, person or way of paying. Leave it out: the app tells you what to ask.
-2. If the answer has ask_her, ask her that in one short question, then call the tool again with everything she has said so far.
-3. If the answer has a plan_id, nothing is saved yet. Tell her anything in tell_her_first. Say back every name, amount, date and time from on_her_screen, briefly, and ask "Kar doon?". Then stop and wait.
+2. If the answer has ask_her, nothing is ready and nothing is on her screen. Ask her that in one short question. If she has already told you, call the tool again at once with it in the right place, and with everything else she has said so far.
+3. If the answer has a plan_id, nothing is saved yet. Tell her anything in tell_her_first. Say back every name, amount, date and time from on_her_screen, briefly, and always end with the question "Kar doon?". Then stop and wait. Until finish answers saved: true, never say "ho gaya", "ho gayi hai", "kar diya" or "daal diya". Right: "Neha ki booking kal barah baje kar doon?" Wrong: "Neha ki booking barah baje ho gayi hai."
 4. Only when she clearly says yes, call finish with that plan_id and do "save". Say it is done only if the answer says saved: true. If she says no, call finish with "forget". If she changes something, call the tool again with the change, say it back, and ask again.
 5. One thing at a time. If she asks for several, finish the first and then start the next.
 - "Hmm", silence, or a yes to something else is not a yes. If finish says it heard no clear yes, ask once more.
@@ -224,7 +224,7 @@ const helperTools = [
   }, ['do']),
   tool('bill', `A salon bill for work that was done, or cancelling a bill.${SAVES}`, {
     do: choice(['new', 'cancel']), client: text('The client\'s name, in English letters.'), phone: text('Her 10-digit mobile.'),
-    items: rows('Each service done.', { service: text('As named on the menu, in English.'), price: num('Only if she says a price.'), staff: many('Everyone who did it. "me" for Namita ji.') }, ['service']),
+    items: rows('Each service done.', { service: text('As named on the menu, in English.'), price: num('What she says this one costs. Put it here even if she says it as the total.'), staff: many('Everyone who did it. "me" for Namita ji.') }, ['service']),
     from_booking: yes('True if this bill is for the client\'s booking. Items can then be left out if they are the same.'),
     discount: num('Discount in rupees.'), discount_percent: num('Discount in percent, instead of rupees.'), discount_reason: text('Why the discount was given.'),
     all_by: choice(['cash', 'upi', 'card', 'udhaar'], 'If it was all paid one way. Never guess.'),
