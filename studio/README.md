@@ -117,8 +117,8 @@ log, Clients and Employees. Cell A1 of each tab is
 `=IMPORTDATA("https://<project>.supabase.co/functions/v1/sheet-feed?tab=<tab>&key=<key>")`,
 so the sheet refreshes itself from the database (the tabs are `students`,
 `daily`, `monthly`, `clients`, `employees`, and for the "NG Studio business" sheet `client_data`, `birthdays`, `prices`,
-`card_types`, `members`, `offer_list`, `offers`; the data comes from the
-`sheet_feed()` and `sheet_business()` database functions, which only the server can run).
+`card_types`, `members`, `offer_list`, `offers`, `work`, `turnover`; the data comes from the
+`sheet_feed()`, `sheet_business()` and `sheet_work()` database functions, which only the server can run).
 
 The key is a long random value kept as a Supabase secret, and in the sheet's
 formulas. It is not in this repository. Anyone who can open the sheet can see

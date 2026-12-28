@@ -21,8 +21,9 @@ it('keeps the other tabs on the usual key', async () => {
   expect(await get('clients', keys.LOGIN_SHEET_KEY)).toBe(404);
   expect(await get('clients', keys.SHEET_FEED_KEY)).toBe(200);
   expect(await get('prices', keys.SHEET_FEED_KEY)).toBe(200);
+  expect(await get('turnover', keys.SHEET_FEED_KEY)).toBe(200);
   expect(await get('nope', keys.SHEET_FEED_KEY)).toBe(400);
-  expect(calls.slice(1)).toEqual(['sheet_feed', 'sheet_business']);
+  expect(calls.slice(1)).toEqual(['sheet_feed', 'sheet_business', 'sheet_work']);
 });
 it('serves no logins before a key is set', async () => {
   delete keys.LOGIN_SHEET_KEY;

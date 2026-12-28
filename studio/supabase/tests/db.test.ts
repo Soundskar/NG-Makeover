@@ -911,6 +911,37 @@ describe('the business sheet', () => {
   });
 });
 
+describe('work done and daily turnover', () => {
+  const tab = async (name: string) => {
+    await db.exec('set role service_role');
+    try { return (await db.query<{ f: (string | number | null)[][] }>('select sheet_work($1) as f', [name])).rows[0]!.f; } finally { await db.exec('reset role'); }
+  };
+  const n = async (q: string) => Number((await su<{ n: string }>(q))[0]!.n);
+  it('is for the server only', async () => {
+    await expect(as('owner', `select sheet_work('work')`)).rejects.toThrow(/permission denied/);
+    await expect(as('anon', `select sheet_work('turnover')`)).rejects.toThrow(/permission denied/);
+    await expect(tab('passwords')).rejects.toThrow(/Unknown tab/);
+  });
+  it('has one row per service, without cancelled bills', async () => {
+    const [head, ...rows] = await tab('work');
+    expect(rows).toHaveLength(await n(`select count(*) n from visit_lines l join visits v on v.id = l.visit_id where not v.voided`));
+    const at = head!.indexOf('Amount');
+    expect(rows.reduce((s, r) => s + Number(r[at]), 0)).toBe(await n(`select sum(total) n from visits where not voided`));
+    expect(rows.some((r) => r[head!.indexOf('Done with')])).toBe(true);
+  });
+  it('adds up each day, and every rupee of work belongs to someone', async () => {
+    const [head, ...rows] = await tab('turnover');
+    expect(rows.length).toBeGreaterThan(0);
+    const c = (r: (string | number | null)[], k: string) => Number(r[head!.indexOf(k)]);
+    for (const r of rows) {
+      expect(r).toHaveLength(head!.length);
+      expect(c(r, 'Total received')).toBe(c(r, 'Salon sales') - c(r, 'Udhaar given') - c(r, 'Advance used') + c(r, 'Udhaar collected') + c(r, 'Booking advances') + c(r, 'Academy fees'));
+      expect(r.slice(head!.indexOf('Work done together')).reduce<number>((s, x) => s + Number(x), 0)).toBe(c(r, 'Salon sales'));
+    }
+    expect(rows.reduce((s, r) => s + c(r, 'Academy fees'), 0)).toBe(await n(`select coalesce(sum(amount), 0) n from payments where not voided`));
+  });
+});
+
 describe('login list', () => {
   it('lists employees for the server only, and never an owner', async () => {
     await su(`insert into staff_logins (user_id, pin) values ($1, '123456')`, [U.staff]);
