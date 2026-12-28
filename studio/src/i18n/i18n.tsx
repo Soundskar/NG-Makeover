@@ -65,7 +65,7 @@ export function useI18n(): I18n {
 /** Turns database error text into something friendly, in the user's language. */
 export function errorText(err: unknown, t: TFn): string {
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  if (/Failed to fetch|NetworkError|network/i.test(msg)) return t('err_network');
+  if (/Failed to fetch|Load failed|NetworkError|network|Failed to send a request/i.test(msg)) return t('err_network');
   if (/Invalid login credentials/i.test(msg)) return t('login_failed');
   if (/only be added for today/i.test(msg)) return t('err_today_only');
   if (/within 15 minutes/i.test(msg)) return t('err_cancel_window');
@@ -81,9 +81,12 @@ export function errorText(err: unknown, t: TFn): string {
   if (/duplicate key.*username/i.test(msg) || /already been registered/i.test(msg)) return t('err_username_taken');
   if (/already cancelled/i.test(msg)) return t('err_already_cancelled');
   if (/can't be edited/i.test(msg)) return t('err_payment_locked');
+  if (/already saved before you changed/i.test(msg)) return t('err_saved_already');
+  if (/below the menu/i.test(msg)) return t('log_price_low_staff');
+  if (/already given back/i.test(msg)) return t('err_given_back');
   if (/at least one service/i.test(msg)) return t('err_no_service');
   if (/log in again|JWT expired|refresh token/i.test(msg)) return t('err_session');
   // Messages written in the database functions are already plain English.
-  if (/^[A-Z][^{}]{3,120}\.$/.test(msg)) return msg;
+  if (/^[A-Z][^{}]{3,120}\.$/.test(msg) && !/^Something went wrong/.test(msg)) return msg;
   return t('err_generic');
 }

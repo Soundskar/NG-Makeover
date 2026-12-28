@@ -92,6 +92,8 @@ export default function BookingFormPage() {
   const doers = (team.data ?? []).filter((p) => p.active && (p.is_staff || p.is_owner));
   const valid = !!ten && name.trim().length > 0 && !!day && !!time;
 
+  // Fixed for this form, so trying again after a lost connection can't book her twice.
+  const [ids] = useState(() => ({ booking: crypto.randomUUID(), advance: crypto.randomUUID() }));
   const save = useMutation({
     mutationFn: async () => {
       const row = {
@@ -101,9 +103,9 @@ export default function BookingFormPage() {
       };
       const b = editId
         ? must(await supabase.from('appointments').update(row).eq('id', editId).select().single()) as Booking
-        : must(await supabase.from('appointments').insert(row).select().single()) as Booking;
+        : must(await supabase.from('appointments').upsert({ id: ids.booking, ...row }).select().single()) as Booking;
       if (!editId && advance && advance > 0) {
-        must(await supabase.rpc('add_advance', { p_appointment: b.id, p_amount: advance, p_mode: advanceMode }));
+        must(await supabase.rpc('add_advance', { p_appointment: b.id, p_amount: advance, p_mode: advanceMode, p_request: ids.advance }));
       }
       return b;
     },

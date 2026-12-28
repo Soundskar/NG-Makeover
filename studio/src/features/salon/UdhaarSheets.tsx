@@ -17,9 +17,10 @@ export function CollectSheet({ phone, name, owed, onClose }: {
   const toast = useToast();
   const [amount, setAmount] = useState<number | null>(owed);
   const [mode, setMode] = useState<CollectMode>('cash');
+  const [request] = useState(() => crypto.randomUUID());
   const over = amount != null && amount > owed;
   const m = useMutation({
-    mutationFn: async () => must(await supabase.rpc('collect_udhaar_for_phone', { p_phone: phone, p_amount: amount, p_mode: mode })),
+    mutationFn: async () => must(await supabase.rpc('collect_udhaar_for_phone', { p_phone: phone, p_amount: amount, p_mode: mode, p_request: request })),
     onSuccess: () => {
       for (const k of ['udhaar', 'visits', 'closing']) qc.invalidateQueries({ queryKey: [k] });
       toast({ kind: 'success', text: t('udhaar_collected_toast', { amount: formatINR(amount ?? 0) }) });

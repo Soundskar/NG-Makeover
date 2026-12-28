@@ -1,6 +1,6 @@
 import type { TFn, TKey } from '../../i18n/i18n';
 import { addDays, addMonthsFractional, formatDate, formatTime, todayIST, weekdayName, weekdayOf, type ISODate, type Lang } from '../../lib/dates';
-import { discountFrom, formatINR, makePlan, sum } from '../../lib/money';
+import { discountFrom, formatINR, makePlan, shareOut, sum } from '../../lib/money';
 import { defaultDays, isScheduledOn, slotLoad, type Scheduled } from '../../lib/schedule';
 import { must, supabase } from '../../lib/supabase';
 import type { Booking, Service, Settings } from '../../lib/types';
@@ -13,6 +13,7 @@ import { isCurrent, isOpen, offersBoard, type Offer, type OfferPay } from '../of
 import { membershipsBoard } from '../memberships/data';
 import { needsPrice, priceLabel } from '../salon/data';
 import { dueMessage, type DueClient, type DueService } from '../salon/due';
+import { helpLink } from '../help/data';
 import { reminderMessage } from '../students/messages';
 import { all, hhmm, isDay, people, type Row } from './lookup';
 import { closestNames, sameName } from './names';
@@ -287,11 +288,11 @@ async function booking(a: Row, c: Ctx): Promise<Plan> {
   }
   if (what === 'return_advance') {
     const amount = whole(a.amount, 'The advance');
-    const x = pick(amount ? paid.filter((p) => p.amount === amount) : paid, (p) => `${p.amount} by ${p.mode} on ${p.paid_on}`, 'There is no such advance on this booking.');
+    const x = pick(paid.filter((p) => p.amount > 0 && (!amount || p.amount === amount)), (p) => `${p.amount} by ${p.mode} on ${p.paid_on}`, 'There is no such advance on this booking.');
     return {
       title: 'do_advance_return', lines: [...lines, `${formatINR(x.amount)} · ${c.t(x.mode as TKey)}`], yes: ['cancel', 'wapas', 'कैंसल', 'कैंसिल', 'वापस'],
-      careful: ['This only takes the advance off the app. She gives the money back herself.'],
-      run: async () => { must(await supabase.rpc('void_advance', { p_id: x.id, p_reason: str(a.reason) || 'Cancelled' })); return { saved: true }; },
+      careful: ['This only notes in the app that it was given back. She gives the money back herself.'],
+      run: async () => { must(await supabase.rpc('return_advance', { p_appointment: b.id, p_amount: x.amount, p_mode: x.mode })); return { saved: true }; },
     };
   }
   const status = what === 'cancel' ? 'cancelled' : 'no_show';
@@ -367,9 +368,10 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
     // Nobody named: the person from the booking, or Namita ji, as on the bill screen.
     const names = own.length ? own.map((p) => person(p, team, c.me)) : [team.find((p) => p.id === from?.staff_id) ?? person('me', team, c.me)];
     return { ...read[n]!, staff: names.filter((p, k) => names.findIndex((q) => q.id === p.id) === k) };
-  }) : (from?.service_ids ?? []).map((id, _, ids) => {
+  }) : (from?.service_ids ?? []).map((id, n, ids) => {
     const service = m.services.find((s) => s.id === id)!;
-    const agreed = ids.length === 1 ? from!.quoted : null;
+    // An agreed price is for the whole booking, as on the bill screen.
+    const agreed = from!.quoted == null ? null : shareOut(from!.quoted, ids.map((x) => m.services.find((s) => s.id === x)!.price))[n]!;
     if (agreed === null && needsPrice(service)) throw new Ask(`Ask her how much to charge for ${service.name_en}, then send all the items.`);
     const staff = team.find((p) => p.id === from!.staff_id);
     if (!staff) throw new Ask('Ask her who did the work, then send all the items.');
@@ -389,6 +391,7 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
   const held = from ? sum((must(await supabase.from('appointment_advances').select('amount').eq('appointment_id', from.id).eq('voided', false)) as Row[]).map((x) => x.amount)) : 0;
   const advance = Math.min(held, total);
   const due = total - advance;
+  const request = crypto.randomUUID();
   const parts = { cash: whole(a.cash, 'Cash') ?? 0, upi: whole(a.upi, 'UPI') ?? 0, card: whole(a.card, 'Card') ?? 0, udhaar: whole(a.udhaar, 'Udhaar') ?? 0 };
   if (given(a.all_by)) {
     const by = oneOf(a.all_by, [...PAY, 'udhaar'] as const, 'How was it paid?');
@@ -419,12 +422,14 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
       ...guesses,
       ...(nobody ? [`She did not say who did the work, so it is under ${[...new Set(wanted.flatMap((l) => l.staff.map((p) => p.display_name)))].join(', ')}. Say so.`] : []),
       ...(from && !given(a.from_booking) ? [`This closes ${from.client_name}'s ${hhmm(from.start_time)} booking today.`] : []),
+      ...(held > advance ? [`${formatINR(held - advance)} of her advance is left over. She should be given it back: open the booking's screen for that after saving.`] : []),
       ...(!client.name && !client.phone ? ['No client name on this bill.'] : []),
       ...(client.name && !client.phone ? [`${client.name} has no phone number saved, so the app cannot remind her later. Say she can give the number now, but do not wait for it.`] : []),
       ...(owed ? [`${client.name} still owes ${formatINR(owed)} udhaar from before. Mention it.`] : []),
     ],
     run: async () => {
       must(await supabase.rpc('log_visit', { p: {
+        request_id: request,
         paid_cash: parts.cash, paid_upi: parts.upi, paid_card: parts.card, paid_udhaar: parts.udhaar, paid_advance: advance,
         appointment_id: from?.id ?? null, discount, discount_note: why, visit_date: day, client_name: client.name, client_phone: client.phone,
         lines: wanted.map((l) => ({ service_id: l.service.id, price: l.price, staff_id: l.staff[0]!.id, shared_with: l.staff.slice(1).map((p) => p.id) })),
@@ -1180,6 +1185,16 @@ async function thisApp(a: Row, c: Ctx): Promise<Plan> {
   return { title: 'language', lines: [to === 'hindi' ? 'हिंदी' : 'English'], run: async () => { c.setLang(to === 'hindi' ? 'hi' : 'en'); return { saved: true }; } };
 }
 
+/** Something is broken, or she wants something made: it goes to whoever looks after the app. */
+async function askForHelp(a: Row, c: Ctx): Promise<Plan> {
+  const text = need(str(a.text), 'Ask her what she needs, or what is not working.').slice(0, 1000);
+  const request = crypto.randomUUID();
+  return {
+    title: 'help_title', lines: [text], link: helpLink(c.t, text, (await studio()).helper_phone),
+    run: async () => { must(await supabase.rpc('ask_help', { p_text: text, p_request: request })); return { opened: true }; },
+  };
+}
+
 // ---------- WhatsApp and screens ----------
 
 const first = (n: string | null | undefined) => (n ?? '').trim().split(/\s+/)[0] ?? '';
@@ -1249,7 +1264,7 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
 export const SCREENS: Record<string, string> = {
   home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', notebook_check: '/salon/notebook', offers: '/offers', memberships: '/memberships', call_back: '/salon/callback',
   bookings: '/bookings', new_booking: '/bookings/new', clients: '/clients', reports: '/reports', classes: '/classes', students: '/students', new_student: '/students/new', fees: '/fees',
-  more: '/more', prices: '/more/catalog', courses: '/more/courses', team: '/more/team', class_times_and_holidays: '/more/slots', studio: '/more/studio', backup: '/more/backup', history: '/more/history', my_account: '/account',
+  help: '/help', more: '/more', prices: '/more/catalog', courses: '/more/courses', team: '/more/team', class_times_and_holidays: '/more/slots', studio: '/more/studio', backup: '/more/backup', history: '/more/history', my_account: '/account',
 };
 async function openScreen(a: Row, c: Ctx): Promise<Row> {
   const screen = str(a.screen);
@@ -1267,7 +1282,7 @@ async function openScreen(a: Row, c: Ctx): Promise<Row> {
 export const ACTIONS = {
   booking, bill, udhaar_payment: udhaarPayment, close_day: closeDay, client,
   attendance, fees, admission, student, progress,
-  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, membership, whatsapp,
+  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, membership, ask_for_help: askForHelp, whatsapp,
 } satisfies Record<string, (a: Row, c: Ctx) => Promise<Plan>>;
 
 /** A plan to say back to her, a finished answer, or a question to ask. */

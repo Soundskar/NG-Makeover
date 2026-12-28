@@ -196,10 +196,18 @@ function RecordPaymentSheet({ enrollmentId, suggested, max, onClose, onSaved }: 
   const [mode, setMode] = useState<PayMode>('cash');
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [id] = useState(() => crypto.randomUUID());
   const m = useMutation({
-    mutationFn: async () => must(await supabase.from('payments')
-      .insert({ enrollment_id: enrollmentId, amount, paid_on: date, mode, note: note.trim() || null })
-      .select().single()) as Payment,
+    mutationFn: async () => {
+      const r = await supabase.from('payments')
+        .insert({ id, enrollment_id: enrollmentId, amount, paid_on: date, mode, note: note.trim() || null })
+        .select().single();
+      if (r.error?.code !== '23505') return must(r) as Payment;
+      // The first try did save, but the answer was lost on the way.
+      const p = must(await supabase.from('payments').select('*').eq('id', id).single()) as Payment;
+      if (p.amount !== amount || p.mode !== mode || p.paid_on !== date) throw new Error('This was already saved before you changed it.');
+      return p;
+    },
     onSuccess: (p) => {
       for (const k of ['student', 'fee-status', 'home']) qc.invalidateQueries({ queryKey: [k] });
       toast({ kind: 'success', text: t('payment_saved', { amount: formatINR(p.amount) }) });

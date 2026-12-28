@@ -165,3 +165,10 @@ Edit `public/favicon.svg`, then rebuild the PNGs:
 ```bash
 node scripts/make-icons.mjs
 ```
+
+## Help requests, problems and the daily copy
+
+- `help_requests` holds what the owner asks for (More → Ask for help, or by voice) and problems the app notices itself, with numbers removed. `help-feed` hands them to the owner's private dashboard, only with `DASHBOARD_KEY` in the `x-dashboard-key` header.
+- `save-backup` keeps a zipped copy of every table except PINs in the private `backups` bucket, one a day for 30 days. The app asks for it the first time it is opened each day.
+- Deploy: `npx supabase functions deploy save-backup` and `npx supabase functions deploy help-feed --no-verify-jwt`.
+- Bills, fees, advances, udhaar payments and bookings carry an id from the phone, so a retry after a lost connection never saves twice (`saved_once`).

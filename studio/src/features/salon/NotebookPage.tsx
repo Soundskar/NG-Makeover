@@ -146,7 +146,7 @@ function Photo({ p, by, busy, onRead, onRemove }: { p: PageRow; by: string; busy
     <div className="list-item" style={{ flexWrap: 'wrap' }}>
       <div className="grow">
         <div className="title">{by} · {formatClock(p.taken_at, lang)}</div>
-        <div className="sub">{p.status === 'read' ? t('book_rows', { n: p.rows }) : p.can_retry ? t('book_waiting') : t('book_failed')}</div>
+        <div className="sub">{p.repeat ? t('book_repeat') : p.status === 'read' ? t('book_rows', { n: p.rows }) : p.can_retry ? t('book_waiting') : t('book_failed')}</div>
       </div>
       {!url && <button className="btn btn-secondary btn-sm" disabled={opening} onClick={open}>{t('book_see')}</button>}
       {p.can_retry && <button className="btn btn-secondary btn-sm btn-block" disabled={busy} onClick={onRead}><RefreshCw /> {t('book_retry')}</button>}

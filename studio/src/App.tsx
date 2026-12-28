@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/auth';
 import { BootErrorPage, InactivePage, LoginPage, NotConfiguredPage } from './auth/LoginPage';
@@ -7,6 +7,9 @@ import { Splash } from './components/ErrorBoundary';
 import { OfflineBanner, PullToRefresh, Skeleton } from './components/ui';
 import { configured } from './lib/supabase';
 import { AssistantBar, AssistantProvider } from './features/voice/Assistant';
+import { todayIST } from './lib/dates';
+import { reportProblem } from './lib/problems';
+import { serverCopy } from './features/settings/serverCopy';
 import type { Profile } from './lib/types';
 
 // Each area loads on first visit so the app opens fast on older phones.
@@ -41,9 +44,21 @@ const SlotsPage = lazy(() => import('./features/settings/SlotsPage'));
 const BackupPage = lazy(() => import('./features/settings/BackupPage'));
 const NotebookPage = lazy(() => import('./features/salon/NotebookPage'));
 const VoicePage = lazy(() => import('./features/voice/VoicePage'));
+const HelpPage = lazy(() => import('./features/help/HelpPage'));
 const HistoryPage = lazy(() => import('./features/settings/HistoryPage'));
 
+/** The first time the app is opened each day, the server keeps a copy of everything. */
+function useDailyCopy() {
+  useEffect(() => {
+    const today = todayIST();
+    try { if (localStorage.getItem('ngstudio-copy') === today) return; } catch { /* asks again next time */ }
+    serverCopy().then(() => { try { localStorage.setItem('ngstudio-copy', today); } catch { /* same */ } })
+      .catch((e: Error) => { if (navigator.onLine) reportProblem(new Error(`Daily backup copy failed: ${e.message}`), true); });
+  }, []);
+}
+
 function Shell({ owner }: { owner: boolean }) {
+  useDailyCopy();
   const screens = (
     <div className="shell">
       <OfflineBanner />
@@ -110,6 +125,7 @@ export function App() {
         {owner && <Route path="fees" element={<FollowUpPage />} />}
 
         {owner && <Route path="voice" element={<VoicePage />} />}
+        {owner && <Route path="help" element={<HelpPage />} />}
         {owner && <Route path="more" element={<MorePage />} />}
         {owner && <Route path="more/catalog" element={<CatalogPage />} />}
         {owner && <Route path="more/courses" element={<CoursesPage />} />}

@@ -3,7 +3,7 @@
 // reads: it never adds or changes a bill.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { compare, visibleTo, type Bill, type Entry, type Paid } from './compare.ts';
+import { compare, visibleTo, withoutRepeats, type Bill, type Entry, type Paid } from './compare.ts';
 
 // "latest" follows Google's current Flash model; the second is used if that name goes away.
 const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash'];
@@ -130,13 +130,14 @@ Deno.serve(async (req) => {
       const all = ok(await admin.from('notebook_pages').select('id, day, status, tries, page_day, entries, taken_by, taken_at').eq('day', day).is('removed_at', null).order('taken_at')) as
         { id: string; status: string; tries: number; page_day: string | null; entries: Omit<Entry, 'page'>[]; taken_by: string; taken_at: string }[];
       const done = all.filter((p) => p.status === 'read');
+      const { rows, repeats } = withoutRepeats(done.map((p) => ({ id: p.id, rows: p.entries.map((e) => ({ ...e, page: p.id })) })));
       let items = done.length
-        ? compare(done.flatMap((p) => p.entries.map((e) => ({ ...e, page: p.id }))), ok<Bill[]>(await admin.rpc('notebook_bills', { p_day: day })))
+        ? compare(rows, ok<Bill[]>(await admin.rpc('notebook_bills', { p_day: day })))
         : [];
       const mine = all.filter((p) => p.taken_by === me);
       if (!who.is_owner) items = visibleTo(items, me, mine.map((p) => p.id));
       return json({
-        pages: (who.is_owner ? all : mine).map((p) => ({ id: p.id, status: p.status, rows: p.entries.length, page_day: p.page_day, taken_by: p.taken_by, taken_at: p.taken_at, can_retry: p.status === 'waiting' && p.tries < MAX_TRIES })),
+        pages: (who.is_owner ? all : mine).map((p) => ({ id: p.id, status: p.status, rows: p.entries.length, repeat: repeats.includes(p.id), page_day: p.page_day, taken_by: p.taken_by, taken_at: p.taken_at, can_retry: p.status === 'waiting' && p.tries < MAX_TRIES })),
         checked: done.length > 0, items,
       });
     };

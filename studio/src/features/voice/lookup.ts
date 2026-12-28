@@ -1,3 +1,4 @@
+import { helpRequests } from '../help/data';
 import { notebookDay } from '../salon/notebook';
 import { isCurrent as cardCurrent, membershipsBoard } from '../memberships/data';
 import { isCurrent, isOpen, offersBoard } from '../offers/data';
@@ -418,9 +419,15 @@ async function notebook({ from }: Asked) {
   };
 }
 
+/** What she has asked the person who looks after the app for. */
+async function help() {
+  const all = await helpRequests();
+  return { waiting: all.filter((r) => !r.done_at).length, ...listed(all.map((r) => ({ asked_for: r.text, on: r.created_at.slice(0, 10), done: Boolean(r.done_at) })), 'requests') };
+}
+
 export const LOOKUPS = {
   today, bookings, sales, bills, staff, clients, call_back: callBack, udhaar, day_closing: dayClosing,
-  students, fees, classes, prices, studio, changes, offers, memberships, notebook,
+  students, fees, classes, prices, studio, changes, offers, memberships, notebook, help,
 } satisfies Record<string, (a: Asked) => Promise<Row>>;
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);

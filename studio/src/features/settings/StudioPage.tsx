@@ -17,12 +17,14 @@ export default function StudioPage() {
   const [phone, setPhone] = useState('');
   const [review, setReview] = useState('');
   const [limit, setLimit] = useState('');
+  const [helper, setHelper] = useState('');
   useEffect(() => {
     const s = settings.data?.settings;
     if (!s) return;
     setName(s.studio_name);
     setPhone(s.studio_phone ?? '');
     setReview(s.google_review_url ?? '');
+    setHelper(s.helper_phone ?? '');
     setLimit(s.staff_discount_limit != null ? String(s.staff_discount_limit) : '');
   }, [settings.data]);
 
@@ -31,6 +33,7 @@ export default function StudioPage() {
     mutationFn: async () => must(await supabase.from('settings').update({
       studio_name: name.trim(), studio_phone: normalizePhone(phone) ?? (phone.trim() || null),
       google_review_url: review.trim() || null,
+      helper_phone: normalizePhone(helper),
       staff_discount_limit: limit === '' ? null : Math.min(100, Number(limit)),
     }).eq('id', true)),
     onSuccess: () => {
@@ -52,6 +55,9 @@ export default function StudioPage() {
                 </Field>
                 <Field label={t('studio_phone')} htmlFor="st-p">
                   <PhoneInput id="st-p" value={phone} onChange={setPhone} />
+                </Field>
+                <Field label={t('studio_helper')} htmlFor="st-h" hint={t('studio_helper_hint')} error={helper.trim() && !normalizePhone(helper) ? t('phone_invalid') : null}>
+                  <PhoneInput id="st-h" value={helper} onChange={setHelper} />
                 </Field>
                 <Field label={t('studio_discount_limit')} htmlFor="st-d" hint={t('studio_discount_limit_hint')}>
                   <input id="st-d" className="input num" inputMode="numeric" value={limit}
@@ -77,7 +83,7 @@ export default function StudioPage() {
               </section>
 
               {save.error && <ErrorBox error={save.error} />}
-              <button className="btn btn-primary btn-lg btn-block" disabled={!name.trim() || !reviewOk || save.isPending}
+              <button className="btn btn-primary btn-lg btn-block" disabled={!name.trim() || !reviewOk || (!!helper.trim() && !normalizePhone(helper)) || save.isPending}
                 aria-busy={save.isPending} onClick={() => save.mutate()}>
                 <Check /> {t('save')}
               </button>

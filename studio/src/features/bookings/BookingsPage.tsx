@@ -167,6 +167,10 @@ function BookingCard({ b, advance, onStart, onMore }: { b: Booking; advance: num
         </div>
         </>
       )}
+      {/* Cancelled or no-show, with her money still here. */}
+      {(b.status === 'cancelled' || b.status === 'no_show') && advance > 0 && (
+        <button className="btn btn-secondary btn-block" onClick={onMore}><IndianRupee /> {t('advance_back')}</button>
+      )}
     </article>
   );
 }
@@ -179,8 +183,10 @@ function BookingActions({ b, advances, onClose }: { b: Booking; advances: Advanc
   const toast = useToast();
   const navigate = useNavigate();
   const nameOf = useTeamNames();
-  const [mode, setMode] = useState<'menu' | 'advance' | 'cancel' | 'noshow'>('menu');
-  const [amount, setAmount] = useState<number | null>(null);
+  const [mode, setMode] = useState<'menu' | 'advance' | 'back' | 'cancel' | 'noshow'>(b.status === 'booked' ? 'menu' : 'back');
+  const held = advancePaid(advances, b.id);
+  const [request] = useState(() => crypto.randomUUID());
+  const [amount, setAmount] = useState<number | null>(b.status === 'booked' ? null : held);
   const [payMode, setPayMode] = useState<PayMode>('upi');
   const [reason, setReason] = useState('');
   const refresh = () => {
@@ -188,8 +194,12 @@ function BookingActions({ b, advances, onClose }: { b: Booking; advances: Advanc
   };
 
   const addAdvance = useMutation({
-    mutationFn: async () => must(await supabase.rpc('add_advance', { p_appointment: b.id, p_amount: amount, p_mode: payMode })),
+    mutationFn: async () => must(await supabase.rpc('add_advance', { p_appointment: b.id, p_amount: amount, p_mode: payMode, p_request: request })),
     onSuccess: () => { refresh(); toast({ kind: 'success', text: t('booking_advance_saved', { amount: formatINR(amount ?? 0) }) }); onClose(); },
+  });
+  const giveBack = useMutation({
+    mutationFn: async () => must(await supabase.rpc('return_advance', { p_appointment: b.id, p_amount: amount, p_mode: payMode, p_request: request })),
+    onSuccess: () => { refresh(); toast({ kind: 'success', text: t('advance_back_done', { amount: formatINR(amount ?? 0) }) }); onClose(); },
   });
   const setStatus = useMutation({
     mutationFn: async (status: 'cancelled' | 'no_show') => must(await supabase.from('appointments')
@@ -219,7 +229,7 @@ function BookingActions({ b, advances, onClose }: { b: Booking; advances: Advanc
                 <div key={a.id} className="list-item" style={{ opacity: a.voided ? 0.55 : 1 }}>
                   <span className="grow">
                     <span className="title num" style={{ display: 'block', textDecoration: a.voided ? 'line-through' : undefined }}>
-                      {t('booking_advance_badge', { amount: formatINR(a.amount) })} · {t(a.mode)}
+                      {a.amount < 0 ? t('advance_back_done', { amount: formatINR(-a.amount) }) : t('booking_advance_badge', { amount: formatINR(a.amount) })} · {t(a.mode)}
                     </span>
                     <span className="sub">{formatDate(a.paid_on, lang, false)} · {formatClock(a.created_at, lang)} · {nameOf(a.received_by)}</span>
                   </span>
@@ -245,6 +255,17 @@ function BookingActions({ b, advances, onClose }: { b: Booking; advances: Advanc
           {addAdvance.error && <ErrorBox error={addAdvance.error} />}
           <button className="btn btn-primary btn-lg btn-block" disabled={!amount || addAdvance.isPending} aria-busy={addAdvance.isPending}
             onClick={() => addAdvance.mutate()}><Check /> {t('booking_save_advance', { amount: formatINR(amount ?? 0) })}</button>
+        </div>
+      )}
+      {mode === 'back' && (
+        <div className="stack">
+          <Field label={t('amount')} htmlFor="back-a" error={amount != null && amount > held ? t('payment_over', { amount: formatINR(held) }) : null}>
+            <MoneyInput id="back-a" value={amount} onChange={setAmount} invalid={amount != null && amount > held} />
+          </Field>
+          <Field label={t('advance_back_how')}><Choices<PayMode> label={t('advance_back_how')} value={payMode} onChange={setPayMode} options={payModeOptions(t)} /></Field>
+          {giveBack.error && <ErrorBox error={giveBack.error} />}
+          <button className="btn btn-primary btn-lg btn-block" disabled={!amount || amount > held || giveBack.isPending} aria-busy={giveBack.isPending}
+            onClick={() => giveBack.mutate()}><Check /> {t('advance_back')}</button>
         </div>
       )}
       {mode === 'cancel' && (

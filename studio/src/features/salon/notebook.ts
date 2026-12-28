@@ -6,6 +6,8 @@ export type { Diff, Item } from '../../../supabase/functions/read-notebook/compa
 export interface NotebookPage {
   id: string; status: 'waiting' | 'read'; rows: number; page_day: string | null;
   taken_by: string; taken_at: string; can_retry: boolean;
+  /** The same page as a newer photo, so it isn't counted again. */
+  repeat?: boolean;
 }
 export interface NotebookDay { pages: NotebookPage[]; checked: boolean; items: Item[] }
 

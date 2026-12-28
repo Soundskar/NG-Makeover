@@ -122,6 +122,7 @@ const TOPICS: Record<string, string> = {
   offers: 'offers (packages) running now, their rules, which clients are on each, what each has had, what is left, paid and still to pay; name can be a client or an offer',
   memberships: 'membership cards: the kinds, who has one, their discount and benefits, and whose is ending soon; name can be a client, a card or a card number',
   notebook: 'the evening check of one day (from): what in the photographed notebook page does not match the bills in the app',
+  help: 'what she has asked for with ask_for_help, and whether it is done',
   changes: 'who changed what in the app between two dates; name is the person who did it',
 };
 
@@ -177,6 +178,7 @@ ${SUGGEST}
 - You fill in the forms and press the buttons for her, with these tools. Never say you cannot make changes in the app, and never tell her to fill in a form herself.
 - New employee, or staff details: team_member. Ask only for what is missing: the name and the work they do. The phone number is optional.
 - The one thing she types herself is a PIN, so nobody nearby hears it. If she asks for a PIN or a login, call open_screen with "team" at once and tell her to tap the person's name there.
+- If something in the app is not working, or she wants something only a person can make, such as a video edit, a poster or a new thing in the app: call ask_for_help. Never say you will do that work yourself.
 - If she wants to see something, use open_screen. You can keep talking on the new screen.
 - For general questions, such as makeup, skin care or how to word something to a client, help from what you know, and make clear it is general advice and not from the app.
 
@@ -311,13 +313,16 @@ const helperTools = [
     benefits: text('What else it gives, in short, clear English. Only what she said.'),
   }, ['do']),
   tool('this_app', `Saves a backup of everything as an Excel file on this phone, or changes the app\'s language.${SAVES}`, { do: choice(['backup', 'language']), language: choice(['hindi', 'english']) }, ['do']),
+  tool('ask_for_help', 'Tells the person who looks after her app about a problem, or about something she wants made. Shows a WhatsApp button; she taps it to send.', {
+    text: text('What she needs or what is wrong, in her own words, in simple Hindi or English. Leave out clients\' names and phone numbers. Add nothing.'),
+  }, ['text']),
   tool('whatsapp', 'Writes a WhatsApp message and shows a button. She sends it herself in WhatsApp.', {
     kind: choice(['booking_confirm', 'booking_reminder', 'fee_reminder', 'udhaar_reminder', 'come_back', 'birthday', 'review', 'own_words'], 'The app has ready wording for all but own_words.'),
     to: text('The client\'s or student\'s name.'), phone: text('Only if there is no saved name.'), day: text(`The booking\'s day ${DATE}, if she has several.`), course: text('Only if a student has more than one.'),
     text: text('For own_words: what she wants to say, in polite English unless she asks for Hindi. Add nothing.'),
   }, ['kind', 'to']),
   tool('open_screen', 'Opens a screen of the app for her. Changes nothing.', {
-    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'notebook_check', 'offers', 'memberships', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
+    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'notebook_check', 'offers', 'memberships', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'help', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
     name: text('For clients or students: whose page.'), day: text(`For bookings, salon_today or close_day: which day ${DATE}.`),
   }, ['screen']),
   tool('finish', 'Saves what is on her screen, after she has heard it and clearly said yes. Or forgets it.', {

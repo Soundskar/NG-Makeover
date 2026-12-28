@@ -1,3 +1,4 @@
+import { reportProblem } from '../lib/problems';
 import { RotateCw } from 'lucide-react';
 import { Component, type ReactNode } from 'react';
 import { useI18n } from '../i18n/i18n';
@@ -53,6 +54,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   componentDidCatch(error: unknown) {
     if (isStaleChunk(error) && reloadForNewVersion()) return;
     console.error(error);
+    reportProblem(error, true);
   }
 
   render() {

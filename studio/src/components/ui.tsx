@@ -146,7 +146,8 @@ export function Loaded<T>({ q, children, skeleton = 'list' }: {
   children: (data: T) => ReactNode;
   skeleton?: 'list' | 'cards' | 'spinner';
 }) {
-  if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
+  // A failed refresh must not take away what is already on the screen.
+  if (q.error && q.data === undefined) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   if (q.isPending || q.data === undefined) {
     return skeleton === 'spinner' ? <Spinner /> : <Skeleton variant={skeleton} rows={skeleton === 'cards' ? 3 : 4} />;
   }

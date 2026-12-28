@@ -10,9 +10,9 @@ import {
 import { errorText, useI18n } from '../../i18n/i18n';
 import { formatDate, todayIST } from '../../lib/dates';
 import { haptic } from '../../lib/haptics';
-import { discountFrom, formatINR, payParts, sum, type PayParts } from '../../lib/money';
+import { discountFrom, formatINR, payParts, shareOut, sum, type PayParts } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
-import { nameOf, type Profile, type Service } from '../../lib/types';
+import { nameOf, type CollectMode, type Profile, type Service } from '../../lib/types';
 import { normalizePhone } from '../../lib/whatsapp';
 import { iconFor, picturesHelp, ServiceIcon, type ServiceIconName } from '../../components/ServiceIcon';
 import { advancePaid, useBooking } from '../bookings/data';
@@ -42,6 +42,8 @@ const TONES: Tone[] = ['rose', 'blue', 'peach', 'green', 'lilac', 'gold'];
 let nextKey = 1;
 
 interface Draft {
+  /** Sent with every try to save this bill, so it can never be saved twice. */
+  requestId: string;
   step: 'pick' | 'review';
   lines: Line[];
   phone: string;
@@ -106,6 +108,8 @@ export default function LogVisitPage() {
   const [draft] = useState(() => (bookingId ? null : loadDraft(storeKey)));
   const [step, setStep] = useState<'pick' | 'review'>(draft?.step ?? 'pick');
   const [lines, setLines] = useState<Line[]>(draft?.lines ?? []);
+  const [requestId, setRequestId] = useState(() => draft?.requestId ?? crypto.randomUUID());
+  const [backBy, setBackBy] = useState<CollectMode | null>(null);
   const [search, setSearch] = useState('');
   const [openCat, setOpenCat] = useState<string | null>(null);
   const [priceFor, setPriceFor] = useState<{ service: Service; lineKey?: number; current?: number } | null>(null);
@@ -135,13 +139,13 @@ export default function LogVisitPage() {
     if (bookingId) return; // a booking is its own draft
     try {
       if (lines.length) {
-        const d: Draft = { step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote };
+        const d: Draft = { requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote };
         localStorage.setItem(storeKey, JSON.stringify(d));
       } else localStorage.removeItem(storeKey);
     } catch {
       // No storage: the entry just isn't kept between visits.
     }
-  }, [bookingId, storeKey, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote]);
+  }, [bookingId, storeKey, requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote]);
 
   const doers = useMemo(
     () => (team.data ?? []).filter((p) => p.active && (p.is_staff || p.is_owner)),
@@ -156,6 +160,8 @@ export default function LogVisitPage() {
   const advanceAvail = bookingQ.data && bookingId ? advancePaid(bookingQ.data.advances, bookingId) : 0;
   const advanceUsed = Math.min(advanceAvail, total);
   const toCollect = total - advanceUsed;
+  // She paid more in advance than the bill came to: the rest goes back to her.
+  const advanceLeft = advanceAvail - advanceUsed;
   const payChosen = splitOn || pay != null || toCollect === 0;
   const parts = payParts(splitOn || !pay ? 'split' : pay, toCollect, splitOn ? split : NO_SPLIT);
   const partsSum = parts.cash + parts.upi + parts.card + parts.udhaar;
@@ -170,11 +176,17 @@ export default function LogVisitPage() {
 
   // Known client: fill in her name from the phone number.
   const tenDigits = normalizePhone(phone);
+  const badPhone = !!phone.trim() && !tenDigits;
+  const filledName = useRef('');
   useEffect(() => {
-    if (!tenDigits || client) return;
+    // A name filled in for another number must not stay on when the number is corrected.
+    const typed = client && client !== filledName.current;
+    if (typed) return;
+    if (client) setClient('');
+    if (!tenDigits) return;
     let live = true;
     supabase.rpc('client_name_for_phone', { p_phone: tenDigits }).then(({ data }) => {
-      if (live && typeof data === 'string' && data) setClient(data);
+      if (live && typeof data === 'string' && data) { filledName.current = data; setClient((c) => c || data); }
     });
     return () => {
       live = false;
@@ -188,9 +200,10 @@ export default function LogVisitPage() {
     const all = fullCatalog.data?.services;
     if (!b || !all || prefilled) return;
     const picked = b.service_ids.map((id) => all.find((s) => s.id === id)).filter(Boolean) as Service[];
-    // One service with an agreed price (a bridal package, say): bill it at that price.
-    setLines(picked.map((s) => ({
-      key: nextKey++, service: s, price: picked.length === 1 && b.quoted != null ? b.quoted : s.price, staffIds: [b.staff_id ?? defaultStaff],
+    // An agreed price is the price of the whole booking, shared over its services.
+    const prices = b.quoted != null && picked.length ? shareOut(b.quoted, picked.map((s) => s.price)) : picked.map((s) => s.price);
+    setLines(picked.map((s, i) => ({
+      key: nextKey++, service: s, price: prices[i]!, staffIds: [b.staff_id ?? defaultStaff],
     })));
     setPhone(b.client_phone);
     setClient(b.client_name);
@@ -235,6 +248,8 @@ export default function LogVisitPage() {
   }
 
   function reset() {
+    setRequestId(crypto.randomUUID());
+    setBackBy(null);
     setLines([]);
     setPhone('');
     setClient('');
@@ -249,9 +264,12 @@ export default function LogVisitPage() {
     setStep('pick');
   }
 
+  const [backId] = useState(() => crypto.randomUUID());
   const save = useMutation({
-    mutationFn: async () => must(await supabase.rpc('log_visit', {
+    mutationFn: async () => {
+      const id = must(await supabase.rpc('log_visit', {
       p: {
+        request_id: requestId,
         paid_cash: parts.cash,
         paid_upi: parts.upi,
         paid_card: parts.card,
@@ -265,8 +283,13 @@ export default function LogVisitPage() {
         client_phone: tenDigits ?? (phone.trim() || null),
         lines: lines.map((l) => ({ service_id: l.service.id, price: l.price, staff_id: l.staffIds[0], shared_with: l.staffIds.slice(1) })),
       },
-    })) as string,
+      })) as string;
+      if (advanceLeft > 0) must(await supabase.rpc('return_advance', { p_appointment: bookingId, p_amount: advanceLeft, p_mode: backBy, p_request: backId }));
+      return id;
+    },
     onSuccess: (id) => {
+      // Saved while another screen was open: the draft must not come back.
+      try { localStorage.removeItem(storeKey); } catch { /* nothing kept */ }
       const amount = formatINR(total);
       // A happy client with a phone number, not asked lately: offer the Google review request.
       const ask = tenDigits && settings.data?.settings.google_review_url && shouldAskReview(card.data?.review_asked_on, today)
@@ -303,7 +326,9 @@ export default function LogVisitPage() {
     : discount > 0 && !discountNote.trim() ? t('discount_reason_needed')
       : !payChosen ? t('log_choose_pay')
         : partsSum !== toCollect ? t('log_split_left', { amount: formatINR(toCollect - partsSum) })
-          : needsClient ? t('udhaar_needs_client') : null;
+          : needsClient ? t('udhaar_needs_client')
+            : badPhone ? t('phone_invalid')
+              : advanceLeft > 0 && !backBy ? t('advance_back_choose') : null;
   const canSave = lines.length > 0 && !blocker && !save.isPending;
   /** Save with something missing: go to it, instead of a grey button that does nothing. */
   function onSave() {
@@ -311,7 +336,7 @@ export default function LogVisitPage() {
     if (canSave) { save.mutate(); return; }
     haptic();
     const at = limit != null && discount * 100 > subtotal * limit ? 'discount'
-      : discount > 0 && !discountNote.trim() ? 'discount' : !payChosen || partsSum !== toCollect ? 'pay' : 'client';
+      : discount > 0 && !discountNote.trim() ? 'discount' : !payChosen || partsSum !== toCollect ? 'pay' : needsClient || badPhone ? 'client' : 'back';
     const el = document.getElementById(`bill-${at}`);
     el?.scrollIntoView({ block: 'center' });
     el?.classList.remove('shake');
@@ -339,7 +364,7 @@ export default function LogVisitPage() {
           actions={!me.is_owner && <LanguageButton />} />
         <Page>
           {dateBanner}
-          {bookingQ.data && <BookingBanner name={bookingQ.data.booking.client_name} services={bookingQ.data.booking.services_text} />}
+          {bookingQ.data && <BookingBanner name={bookingQ.data.booking.client_name} services={bookingQ.data.booking.services_text} quoted={bookingQ.data.booking.quoted} />}
           <SearchInput value={search} onChange={setSearch} placeholder={t('log_search')} />
           <Loaded q={catalog}>
             {({ categories, services }) => {
@@ -421,7 +446,7 @@ export default function LogVisitPage() {
       } />
       <Page>
         {dateBanner}
-        {bookingQ.data && <BookingBanner name={bookingQ.data.booking.client_name} services={bookingQ.data.booking.services_text} />}
+        {bookingQ.data && <BookingBanner name={bookingQ.data.booking.client_name} services={bookingQ.data.booking.services_text} quoted={bookingQ.data.booking.quoted} />}
         <section className="stack">
           <h2 className="section-title">{t('log_services')}</h2>
           {lines.length > 1 && (
@@ -435,6 +460,9 @@ export default function LogVisitPage() {
                 <span className="svc-icon" data-tone={toneOf(l.service)} style={{ margin: 0 }}><ServiceIcon name={iconFor(l.service.name_en)} size={26} /></span>
                 <div className="grow stack" style={{ gap: 6 }}>
                   <span className="title">{nameOf(l.service, lang)}</span>
+                  {l.price < l.service.price && (
+                    <span className="badge badge-warning" style={{ alignSelf: 'flex-start' }}>{t('log_menu_price', { price: formatINR(l.service.price) })}</span>
+                  )}
                   <button className="btn btn-soft btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setStaffFor(l.key)}>
                     {t('log_done_by')}: {l.staffIds.map((id) => doers.find((d) => d.id === id)?.display_name ?? '—').join(' + ')} <ChevronDown />
                   </button>
@@ -444,9 +472,6 @@ export default function LogVisitPage() {
                     aria-label={t('log_change_price')}>
                     {formatINR(l.price)} <Pencil />
                   </button>
-                  {l.price < l.service.price && (
-                    <span className="badge badge-warning">{t('log_menu_price', { price: formatINR(l.service.price) })}</span>
-                  )}
                 </div>
                 <button className="icon-btn" aria-label={t('remove')}
                   onClick={() => setLines((ls) => {
@@ -543,7 +568,7 @@ export default function LogVisitPage() {
             <span style={{ textTransform: 'none', fontWeight: 500 }}>({parts.udhaar > 0 ? t('needed_for_udhaar') : t('optional')})</span>
           </h2>
           <div className="card stack">
-            <Field label={t('phone')} htmlFor="cp" error={needsClient && !tenDigits && phone ? t('phone_invalid') : null}>
+            <Field label={t('phone')} htmlFor="cp" error={badPhone && phone.replace(/\D/g, '').length >= 10 ? t('phone_invalid') : null}>
               <PhoneInput id="cp" value={phone} onChange={setPhone} />
             </Field>
             <Field label={t('name')} htmlFor="cn">
@@ -631,6 +656,16 @@ export default function LogVisitPage() {
           </section>
         )}
 
+        {advanceLeft > 0 && (
+          <section className="card stack" id="bill-back">
+            <p>{t('advance_back_note', { amount: formatINR(advanceLeft) })}</p>
+            <Choices<CollectMode> label={t('advance_back_how')} value={backBy as CollectMode} onChange={setBackBy} options={[
+              { value: 'cash', label: t('cash'), icon: <Banknote /> },
+              { value: 'upi', label: t('upi'), icon: <Smartphone /> },
+            ]} />
+          </section>
+        )}
+
         {/* ----- the bill ----- */}
         {save.error && <ErrorBox error={save.error} />}
 
@@ -708,10 +743,10 @@ function StaffSheet({ doers, meId, title, value, onDone, onClose }: {
   );
 }
 
-function BookingBanner({ name, services }: { name: string; services: string | null }) {
+function BookingBanner({ name, services, quoted }: { name: string; services: string | null; quoted: number | null }) {
   const { t } = useI18n();
   return (
-    <div className="notice notice-info"><CalendarCheck /><span>{t('log_from_booking', { name })}{services ? ` · ${services}` : ''}</span></div>
+    <div className="notice notice-info"><CalendarCheck /><span>{t('log_from_booking', { name })}{services ? ` · ${services}` : ''}{quoted != null ? ` · ${t('booking_quoted')} ${formatINR(quoted)}` : ''}</span></div>
   );
 }
 
@@ -771,6 +806,7 @@ function PriceSheet({ target, onClose, onDone }: {
   onClose: () => void;
   onDone: (s: Service, price: number) => void;
 }) {
+  const me = useMe();
   const { t, lang } = useI18n();
   const [value, setValue] = useState<number | null>(null);
   useEffect(() => {
@@ -799,8 +835,8 @@ function PriceSheet({ target, onClose, onDone }: {
             ))}
           </div>
         )}
-        {low && <div className="notice notice-warning">{t('log_price_low')}</div>}
-        <button className="btn btn-primary btn-lg btn-block" disabled={value == null}>
+        {low && <div className="notice notice-warning">{t(me.is_owner ? 'log_price_low' : 'log_price_low_staff')}</div>}
+        <button className="btn btn-primary btn-lg btn-block" disabled={value == null || (low && !me.is_owner)}>
           <Check /> {t('done')}
         </button>
       </form>

@@ -156,6 +156,54 @@ export function compare(entries: Entry[], bills: Bill[]): Item[] {
   }))];
 }
 
+/** The same row, read from two photos. */
+function sameRow(a: Entry, b: Entry): boolean {
+  if (a.amount !== b.amount || sameName(a.client, b.client) === false) return false;
+  return a.services.some((x) => b.services.some((y) => (x.service && x.service === y.service) || plain(x.written) === plain(y.written)));
+}
+/** Could be the same row, read differently: her name, or the service with no name to go by. */
+const maybeSameRow = (a: Entry, b: Entry) => {
+  const name = sameName(a.client, b.client);
+  return name ?? a.services.some((x) => b.services.some((y) => x.service && x.service === y.service));
+};
+
+/**
+ * A page is often photographed again: clearer, or later in the day with more
+ * rows. Such a page counts once, going by the newest photo.
+ */
+export function withoutRepeats(pages: { id: string; rows: Entry[] }[]): { rows: Entry[]; repeats: string[] } {
+  const kept: { id: string; rows: Entry[] }[] = [];
+  const repeats: string[] = [];
+  for (const page of pages) {
+    for (let k = kept.length - 1; k >= 0; k--) {
+      const old = kept[k]!;
+      const restNew = [...page.rows];
+      const restOld: Entry[] = [];
+      const pairs: [Entry, Entry][] = [];
+      for (const o of old.rows) {
+        const i = restNew.findIndex((n) => sameRow(o, n));
+        if (i < 0) restOld.push(o); else pairs.push([o, restNew.splice(i, 1)[0]!]);
+      }
+      const smaller = Math.min(old.rows.length, page.rows.length);
+      const named = pairs.some(([o, n]) => sameName(o.client, n.client) === true);
+      if (!pairs.length || pairs.length < smaller * 0.6 || !(named || pairs.length >= 3)) continue;
+      // The same page. The newest reading stands, unless only the older one was sure of a row.
+      const clearer = new Map(pairs.filter(([o, n]) => n.unsure && !o.unsure).map(([o, n]) => [n, o]));
+      const rows = page.rows.map((n) => clearer.get(n) ?? n);
+      for (const o of restOld) {
+        const i = restNew.findIndex((n) => maybeSameRow(o, n));
+        if (i >= 0) restNew.splice(i, 1); else rows.push(o);
+      }
+      kept.splice(k, 1);
+      repeats.push(old.id);
+      page.rows = rows;
+      break;
+    }
+    kept.push(page);
+  }
+  return { rows: kept.flatMap((p) => p.rows), repeats };
+}
+
 /** Staff see only their own work and the rows of pages they photographed. */
 export const visibleTo = (items: Item[], me: string, myPages: string[]) =>
   items.filter((i) => i.staff.includes(me) || i.by === me || i.pages.some((p) => myPages.includes(p)));

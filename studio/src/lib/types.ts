@@ -70,6 +70,8 @@ export interface Settings {
   google_review_url: string | null;
   /** Largest discount staff may give alone, in percent. Null = no limit. */
   staff_discount_limit: number | null;
+  /** WhatsApp number that help requests go to. */
+  helper_phone: string | null;
 }
 
 export interface TimeSlot {

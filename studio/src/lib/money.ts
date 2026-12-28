@@ -115,6 +115,17 @@ export function discountFrom(subtotal: number, kind: 'amount' | 'percent', value
   return Math.min(subtotal, Math.round(d));
 }
 
+/**
+ * Splits an agreed price over its services in proportion to their usual prices,
+ * in whole rupees that add up exactly. 900 over 500 and 700 = 375 and 525.
+ */
+export function shareOut(total: number, usual: number[]): number[] {
+  const all = sum(usual);
+  const parts = usual.map((u) => Math.floor(all > 0 ? (total * u) / all : total / usual.length));
+  for (let i = 0, left = total - sum(parts); left > 0; i = (i + 1) % parts.length, left--) parts[i]!++;
+  return parts;
+}
+
 export interface PayParts {
   cash: number;
   upi: number;
