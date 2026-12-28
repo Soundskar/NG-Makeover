@@ -898,6 +898,23 @@ body:has(.sheet-backdrop) .toast-wrap { top: calc(env(safe-area-inset-top, 0px) 
 }
 .howto { padding-left: 22px; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: 0.9375rem; }
 
+/* ---------- voice assistant ---------- */
+.voice-stage { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 0 8px; }
+.voice-stage .muted { max-width: 34ch; min-height: 2.9em; }
+.voice-mic {
+  display: grid; place-items: center; width: 104px; height: 104px; margin: 14px; border-radius: 50%;
+  background: var(--primary); color: var(--on-primary); border: 0;
+  transition: transform 0.12s var(--ease), box-shadow 0.3s var(--ease);
+}
+.voice-mic:active { transform: scale(0.95); }
+.voice-mic svg { width: 38px; height: 38px; }
+/* The pink ring says it is on; the words underneath say what it is doing. */
+.voice-stage:not([data-state="off"]) .voice-mic { box-shadow: 0 0 0 5px var(--bg), 0 0 0 9px var(--accent); }
+.voice-stage[data-state="speaking"] .voice-mic { animation: voice-pulse 1.1s ease-in-out infinite; }
+@keyframes voice-pulse { 50% { box-shadow: 0 0 0 5px var(--bg), 0 0 0 15px var(--accent-soft); } }
+.voice-status { font-family: var(--display); font-size: 1.25rem; font-weight: 700; letter-spacing: var(--tight); }
+.voice-english { font-size: 1.0625rem; font-weight: 600; }
+
 /* ---------- period switcher (day / month) ---------- */
 .period { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .period .label { text-align: center; }

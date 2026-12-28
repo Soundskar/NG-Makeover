@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, ChevronRight, Clock, Contact, GraduationCap, HandCoins, HardDriveDownload, History, IndianRupee, ListChecks, PhoneCall, Scissors, Store, UserRound, Users } from 'lucide-react';
+import { BarChart3, CalendarDays, ChevronRight, Clock, Contact, GraduationCap, HandCoins, HardDriveDownload, History, IndianRupee, ListChecks, Mic, PhoneCall, Scissors, Store, UserRound, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Page, TopBar } from '../../components/ui';
@@ -12,6 +12,7 @@ const groups: { title: TKey; items: Item[] }[] = [
   {
     title: 'more_daily',
     items: [
+      { to: '/voice', label: 'voice_title', sub: 'more_voice_sub', icon: <Mic /> },
       { to: '/fees', label: 'followup_title', icon: <IndianRupee /> },
       { to: '/classes', label: 'classes_title', icon: <ListChecks /> },
       { to: '/bookings', label: 'bookings_title', icon: <CalendarDays /> },

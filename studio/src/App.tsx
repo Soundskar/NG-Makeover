@@ -35,6 +35,7 @@ const CoursesPage = lazy(() => import('./features/settings/CoursesPage'));
 const TeamPage = lazy(() => import('./features/settings/TeamPage'));
 const SlotsPage = lazy(() => import('./features/settings/SlotsPage'));
 const BackupPage = lazy(() => import('./features/settings/BackupPage'));
+const VoicePage = lazy(() => import('./features/voice/VoicePage'));
 const HistoryPage = lazy(() => import('./features/settings/HistoryPage'));
 
 function Shell() {
@@ -97,6 +98,7 @@ export function App() {
         {owner && <Route path="students/new" element={<AdmissionPage />} />}
         {owner && <Route path="fees" element={<FollowUpPage />} />}
 
+        {owner && <Route path="voice" element={<VoicePage />} />}
         {owner && <Route path="more" element={<MorePage />} />}
         {owner && <Route path="more/catalog" element={<CatalogPage />} />}
         {owner && <Route path="more/courses" element={<CoursesPage />} />}

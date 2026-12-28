@@ -66,6 +66,23 @@ Deploy the staff function after changing it:
 npx supabase functions deploy manage-staff
 ```
 
+## Voice assistant (practice)
+
+**More → Voice assistant** lets the owner hear messages in Hindi and answer by
+speaking. For now it uses made-up messages (`src/features/voice/practice.ts`)
+and sends nothing. The phone talks to Gemini directly, using a ten-minute pass
+from the `voice-token` Edge Function; the real key is a Supabase secret:
+
+```bash
+npx supabase secrets set GEMINI_API_KEY=<key from Google AI Studio>
+npx supabase functions deploy voice-token
+```
+
+What it says and its rules are in `supabase/functions/voice-token/setup.ts`
+(deploy again after a change). The app sends only after it hears a clear yes
+itself (`src/features/voice/gate.ts`). Use a paid Gemini key before putting in
+real client messages: Google may use free-tier data to improve its products.
+
 ## Google Sheet of records
 
 The Google Sheet "NG Studio records" has tabs for Students, Daily log, Monthly
