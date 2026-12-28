@@ -16,3 +16,7 @@ verify_jwt = false
 # Open while the voice screen is only practice; the function has its own switch (OPEN_FOR_TESTING).
 [functions.voice-token]
 verify_jwt = false
+
+# Temporary: signs visitors in as Guest while the app is rebuilt (it has its own OPEN switch).
+[functions.open-login]
+verify_jwt = false

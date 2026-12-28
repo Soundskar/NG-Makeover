@@ -20,6 +20,18 @@ The plan this is built from is in [PLAN.md](PLAN.md).
   resets PINs and switches people off from **More → Team & logins**, through
   the `manage-staff` Edge Function.
 
+## Open for now (temporary)
+
+While the app is rebuilt with made-up data, it opens without a login: it signs
+itself in as a shared "Guest" owner. **Anyone with the link can see and change
+everything, so no real student or client may be added.** To close it:
+
+1. Set `OPEN = false` in `supabase/functions/open-login/index.ts`, run
+   `npx supabase functions deploy open-login`, then open the app once. That
+   switches the Guest login off, also on phones that are already in.
+2. Set `OPEN_APP = false` in `src/auth/auth.tsx` and deploy the app.
+3. Check More → Team & logins: Guest should be off, and no other login unknown.
+
 ## Run it locally
 
 Needs Node.js 20 or later.

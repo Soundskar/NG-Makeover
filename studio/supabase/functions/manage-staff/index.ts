@@ -39,6 +39,9 @@ Deno.serve(async (req) => {
     const { data: caller } = await admin.from('profiles').select('is_owner, active').eq('id', auth.user.id).maybeSingle();
     if (!caller?.is_owner || !caller.active) return json({ error: 'Not allowed.' }, 403);
 
+    // The open app's shared Guest must not be able to change real logins or PINs.
+    if (auth.user.app_metadata?.guest === true) return json({ error: 'Not available in the open test app.' }, 403);
+
     const body = await req.json();
 
     switch (body.action) {
