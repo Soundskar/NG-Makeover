@@ -1,3 +1,4 @@
+import { isCurrent, isOpen, offersBoard } from '../offers/data';
 import { addDays, daysUntilBirthday, todayIST, weekdayOf } from '../../lib/dates';
 import { isScheduledOn } from '../../lib/schedule';
 import { must, supabase } from '../../lib/supabase';
@@ -371,9 +372,22 @@ async function today(a: Asked) {
   };
 }
 
+/** Offers with something still going on: who is on them, what is done and what is left. */
+async function offers({ name }: Asked) {
+  const rows = (await offersBoard()).filter(isOpen);
+  const going = rows.flatMap((o) => o.clients.filter(isCurrent).map((c) => ({
+    client: c.name, offer: o.name, price: c.price, paid: c.paid, still_to_pay: c.due, rules: c.details, joined: c.joined_on, use_before: c.valid_till,
+    includes: c.items.map((i) => ({ what: i.name_en, times: i.qty, done: i.used, left: i.qty - i.used })),
+  })));
+  return {
+    offers: rows.map((o) => ({ offer: o.name, price: o.price, how_clients_pay: o.price ? { start: 'all at the start', visits: 'a part at each visit', other: 'another way, see rules' }[o.pay] : null, rules: o.details, last_day_to_join: o.ends_on, days_to_use: o.valid_days, clients_can_join: o.live, includes: o.items.map((i) => ({ what: i.name_en, times: i.qty })) })),
+    ...listed(going.filter((c) => !name || sameName(name, c.client) || c.offer.toLowerCase().includes(name.toLowerCase())), 'clients_on_offers'),
+  };
+}
+
 export const LOOKUPS = {
   today, bookings, sales, bills, staff, clients, call_back: callBack, udhaar, day_closing: dayClosing,
-  students, fees, classes, prices, studio, changes,
+  students, fees, classes, prices, studio, changes, offers,
 } satisfies Record<string, (a: Asked) => Promise<Row>>;
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);

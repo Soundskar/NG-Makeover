@@ -1,4 +1,4 @@
-import { BarChart3, CalendarCheck, ClipboardList, Home, Menu, PlusCircle, Scissors, UserRound, Users } from 'lucide-react';
+import { BarChart3, CalendarCheck, ClipboardList, Home, Menu, PlusCircle, Scissors, Tag, UserRound, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useMe } from '../auth/auth';
@@ -35,6 +35,7 @@ export function BottomNav() {
     if (me.is_staff) {
       items.push({ to: '/salon/new', label: 'nav_new_entry', icon: <PlusCircle /> });
       items.push({ to: '/my-day', label: 'nav_my_day', icon: <ClipboardList /> });
+      items.push({ to: '/offers', label: 'offers_title', icon: <Tag /> });
     }
     if (me.is_trainer) {
       items.push({ to: '/classes', label: 'nav_classes', icon: <CalendarCheck /> });

@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Contact, HandCoins, Lock, PhoneCall, ReceiptIndianRupee, Share2 } from 'lucide-react';
+import { AlertTriangle, BarChart3, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Contact, HandCoins, Lock, PhoneCall, ReceiptIndianRupee, Share2, Tag } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTeamNames } from '../../auth/auth';
 import { Empty, Loaded, Money, Page, Tile, TopBar } from '../../components/ui';
@@ -101,6 +101,7 @@ export default function SalonDayPage() {
                     sub={owedTotal ? formatINR(owedTotal) : undefined} />
                   <Tile to="/salon/callback" tone="blue" icon={<PhoneCall />} label={t('tile_callback')} badge={dueCount} />
                   <Tile to="/clients" tone="lilac" icon={<Contact />} label={t('clients_title')} />
+                  <Tile to="/offers" tone="gold" icon={<Tag />} label={t('offers_title')} />
                   <Tile to="/salon/work" tone="green" icon={<BarChart3 />} label={t('work_title')} />
                 </nav>
 

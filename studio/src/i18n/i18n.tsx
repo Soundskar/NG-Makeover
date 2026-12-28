@@ -71,6 +71,10 @@ export function errorText(err: unknown, t: TFn): string {
   if (/within 15 minutes/i.test(msg)) return t('err_cancel_window');
   if (/does not match the total/i.test(msg)) return t('err_split_mismatch');
   if (/must add up/i.test(msg)) return t('err_plan_mismatch');
+  if (/offer is (over|not running)|offer no longer/i.test(msg)) return t('err_offer_closed');
+  if (/already on this offer/i.test(msg)) return t('err_offer_twice');
+  if (/more than what is left to pay on this offer/i.test(msg)) return t('err_offer_overpaid');
+  if (/All of these are already done/i.test(msg)) return t('err_offer_used');
   if (/Not allowed|row-level security|permission denied/i.test(msg)) return t('err_not_allowed');
   if (/duplicate key.*username/i.test(msg) || /already been registered/i.test(msg)) return t('err_username_taken');
   if (/already cancelled/i.test(msg)) return t('err_already_cancelled');

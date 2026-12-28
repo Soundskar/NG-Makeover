@@ -740,3 +740,85 @@ describe('google sheet of records', () => {
     expect(JSON.stringify(employees)).not.toMatch(/pin|password/i);
   });
 });
+
+describe('offers', () => {
+  interface Card { id: string; state: string; paid: number; due: number | null; pay: string; details: string | null; phone: string | null; payments: { id: string }[]; items: { id: string; name_en: string; qty: number; used: number; uses: { id: string }[] }[] }
+  const board = async (who: Who) => (await as<{ b: { id: string; name: string; live: boolean; price: number | null; clients: Card[] }[] }>(who, 'select offers_board() as b'))[0]!.b;
+  const make = async (p: object, who: Who = 'owner') => (await as<{ id: string }>(who, 'select save_offer($1::jsonb) as id', [JSON.stringify(p)]))[0]!.id;
+  const join = async (offer: string, phone: string, price: number | null, paid: number, who: Who = 'owner') =>
+    (await as<{ id: string }>(who, 'select join_offer($1, $2, $3, $4, $5) as id', [offer, phone, 'Offer Test', price, paid]))[0]!.id;
+  const card = async (id: string, who: Who = 'owner') => (await board(who)).flatMap((o) => o.clients).find((c) => c.id === id)!;
+  let facials: string;
+  let first: string;
+
+  it('keeps each offer with its own settings, menu services and own words together', async () => {
+    const arms = await serviceId('Rica wax · Full arms');
+    facials = await make({ name: 'Winter pack', price: 3000, pay: 'visits', details: 'Only Monday to Friday', valid_days: 60,
+      items: [{ service_id: arms, qty: 2 }, { label: 'Free hair wash', qty: 1 }] });
+    const discount = await make({ name: 'Colour week', price: null, details: '20% off', items: [{ label: '20% off hair colour', qty: 1 }] });
+    const all = await board('owner');
+    expect(all.find((o) => o.id === facials)).toMatchObject({ price: 3000, pay: 'visits', details: 'Only Monday to Friday', live: true });
+    expect(all.find((o) => o.id === discount)!.price).toBeNull();
+    await expect(make({ name: 'Empty', price: 1, items: [] })).rejects.toThrow(/at least one/);
+    await expect(make({ name: 'Both', price: 1, items: [{ service_id: arms, label: 'x', qty: 1 }] })).rejects.toThrow(/check constraint/);
+    await expect(make({ name: 'Mine', price: 1, items: [{ label: 'x', qty: 1 }] }, 'staff')).rejects.toThrow(/Not allowed/);
+  });
+
+  it('counts what is paid and what is left, and never takes too much', async () => {
+    first = await join(facials, '9811155501', null, 1000);
+    expect(await card(first)).toMatchObject({ paid: 1000, due: 2000, state: 'going', pay: 'visits' });
+    await expect(as('owner', 'select pay_offer($1, 2001)', [first])).rejects.toThrow(/more than what is left/);
+    await as('staff', 'select pay_offer($1, 500)', [first]);
+    const paid = (await card(first)).payments;
+    expect(paid.length).toBe(2);
+    await expect(as('staff', 'select undo_offer_payment($1)', [paid[0]!.id])).rejects.toThrow(/Not allowed/);
+    await as('staff', 'select undo_offer_payment($1)', [paid[1]!.id]);
+    expect((await card(first)).due).toBe(2000);
+    await expect(join(facials, '9811155501', null, 0)).rejects.toThrow(/already on this offer/);
+    await expect(join(facials, '9811155502', 100, 0, 'staff')).rejects.toThrow(/Only the owner/);
+    await expect(join(facials, '9811155502', null, 5000)).rejects.toThrow(/more than what is left/);
+    expect((await board('owner')).find((o) => o.id === facials)!.clients.length).toBe(1);
+  });
+
+  it('counts services done, and changing the offer leaves her promise alone', async () => {
+    await make({ id: facials, name: 'Winter pack', price: 9000, pay: 'start', details: 'New rules', items: [{ label: 'Something else', qty: 1 }] });
+    const c = await card(first);
+    expect(c).toMatchObject({ due: 2000, pay: 'visits', details: 'Only Monday to Friday' });
+    expect(c.items.map((i) => [i.name_en, i.qty])).toEqual([['Rica wax · Full arms', 2], ['Free hair wash', 1]]);
+    const use = (item: string, who: Who = 'staff') => as(who, 'select use_offer($1, $2)', [item, U.staff]);
+    await use(c.items[0]!.id); await use(c.items[0]!.id);
+    await expect(use(c.items[0]!.id)).rejects.toThrow(/already done/);
+    await use(c.items[1]!.id);
+    expect(await card(first)).toMatchObject({ state: 'finished', due: 2000 });
+    // She may still owe after the last visit.
+    await as('owner', 'select pay_offer($1, 2000)', [first]);
+    expect((await card(first)).due).toBe(0);
+    await as('staff', 'select undo_offer_use($1)', [(await card(first)).items[1]!.uses[0]!.id]);
+    expect((await card(first)).state).toBe('going');
+  });
+
+  it('hides numbers from staff, tables from everyone but the owner, and the sheet from every login', async () => {
+    expect((await card(first, 'staff')).phone).toBeNull();
+    expect(await as('staff', 'select * from client_offer_payments')).toEqual([]);
+    await expect(as('owner', 'insert into client_offer_payments (client_offer_id, amount) values ($1, 5)', [first])).rejects.toThrow(/permission denied/);
+    await expect(as('trainer', 'select offers_board()')).rejects.toThrow(/Not allowed/);
+    await expect(as('anon', 'select offers_board()')).rejects.toThrow(/permission denied/);
+    await expect(as('owner', 'select sheet_offers()')).rejects.toThrow(/permission denied/);
+    await db.exec('set role service_role');
+    const sheet = (await db.query<{ f: unknown[][] }>('select sheet_offers() as f')).rows[0]!.f;
+    await db.exec('reset role');
+    const [head, ...lines] = sheet;
+    expect(lines.length).toBe(2);
+    expect(lines.every((l) => l.length === head!.length)).toBe(true);
+    expect(lines.map((l) => l[head!.indexOf('Paid')])).toEqual([3000, null]);
+  });
+
+  it('stops a closed offer for new clients, and takes a client off', async () => {
+    await make({ id: facials, name: 'Winter pack', price: 9000, active: false, items: [{ label: 'x', qty: 1 }] });
+    await expect(join(facials, '9811155503', null, 0)).rejects.toThrow(/not running/);
+    await expect(as('staff', 'select cancel_client_offer($1)', [first])).rejects.toThrow(/Not allowed/);
+    await as('owner', 'select cancel_client_offer($1)', [first]);
+    expect((await card(first)).state).toBe('cancelled');
+    await expect(as('owner', 'select pay_offer($1, 1)', [first])).rejects.toThrow(/over/);
+  });
+});

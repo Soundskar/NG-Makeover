@@ -9,6 +9,7 @@ import { overlaps } from '../bookings/data';
 import { birthdayMessage, bookingMessage, reviewMessage } from '../clients/data';
 import { saveBackup } from '../settings/backup';
 import { manage } from '../settings/team';
+import { isCurrent, isOpen, offersBoard, type Offer, type OfferPay } from '../offers/data';
 import { needsPrice, priceLabel } from '../salon/data';
 import { dueMessage, type DueClient, type DueService } from '../salon/due';
 import { reminderMessage } from '../students/messages';
@@ -968,6 +969,135 @@ async function teamMember(a: Row, c: Ctx): Promise<Plan> {
   };
 }
 
+const OFFER_PAY: Record<string, OfferPay> = { all_at_start: 'start', part_each_visit: 'visits', another_way: 'other' };
+interface OfferPart { service_id: string | null; label: string | null; qty: number; name: string }
+
+/** What an offer includes: services on the menu, and anything else in her own words. */
+async function offerParts(a: Row): Promise<OfferPart[]> {
+  const said = list(a.includes) as Row[];
+  if (!said.length) return [];
+  const m = await menu();
+  const parts = said.map((x): OfferPart => {
+    const qty = whole(x.times, 'How many times') ?? 1;
+    if (qty < 1 || qty > 100) throw new Ask('How many times must be 1 to 100.');
+    if (str(x.service)) { const s = serviceFrom(x.service, m); return { service_id: s.id, label: null, qty, name: s.name_en }; }
+    const label = need(str(x.own_words), 'Ask her what the offer includes.');
+    if (label.length > 100) throw new Ask('Keep each included thing under 100 letters. Put the rest in rules.');
+    return { service_id: null, label, qty, name: label };
+  });
+  if (new Set(parts.map((p) => p.name.toLowerCase())).size !== parts.length) throw new Ask('Send each included thing once, with how many times.');
+  return parts;
+}
+
+async function offerAction(a: Row, c: Ctx): Promise<Plan> {
+  const what = oneOf(a.do, ['new', 'change', 'close', 'open_again', 'add_client', 'service_done', 'undo_service', 'payment', 'undo_payment', 'remove_client'], 'What should be done?');
+  const save = async (fn: string, args: Row) => { must(await supabase.rpc(fn, args)); return { saved: true }; };
+  const board = await offersBoard();
+  const offerFrom = (rows: Offer[], none = 'No offer is running now.') => (rows.length === 1 && !str(a.offer) ? rows[0]!
+    : pick(named(str(a.offer), rows, (o) => [o.name]), (o) => o.name, rows.length ? `Ask her which offer: ${rows.map((o) => o.name).join('; ')}.` : none));
+  const BILL = 'This only keeps note of the money. A normal bill still has to be made for it.';
+
+  if (what === 'new' || what === 'change') {
+    const old = what === 'change' ? offerFrom(board.filter(isOpen)) : null;
+    const name = what === 'change' ? str(a.new_name) || old!.name : need(str(a.offer), 'Ask her what to call the offer.');
+    if (board.some((o) => o.live && o.id !== old?.id && plainWords(o.name).join(' ') === plainWords(name).join(' '))) throw new Ask('An offer with that name is already running.');
+    const said = await offerParts(a);
+    const items = said.length ? said : (old?.items ?? []).map((i): OfferPart => ({ service_id: i.service_id, label: i.label, qty: i.qty, name: i.name_en }));
+    if (!items.length) throw new Ask('Ask her what the offer includes, and how many times each.');
+    const noPrice = a.no_fixed_price === true;
+    const price = noPrice ? null : whole(a.price, 'The price') ?? old?.price ?? null;
+    if (what === 'new' && price === null && !noPrice) throw new Ask('Ask her the price of the whole offer, or whether it has no fixed price, like a discount.');
+    const pay = given(a.how_clients_pay) ? OFFER_PAY[oneOf(a.how_clients_pay, Object.keys(OFFER_PAY), 'How do clients pay?')]! : old?.pay ?? null;
+    if (price && (!pay || (!old?.price && !given(a.how_clients_pay)))) throw new Ask('Ask her how clients pay for this offer: all at the start, a part at each visit, or another way.');
+    const details = given(a.rules) ? str(a.rules) : old?.details ?? null;
+    if (details && details.length > 1000) throw new Ask('The rules are too long. Make them shorter.');
+    if (price && pay === 'other' && !details) throw new Ask('Ask her exactly how clients pay, and send it in rules.');
+    const ends = a.no_last_day === true ? null : realDay(a.last_day) ?? old?.ends_on ?? null;
+    if (given(a.last_day) && ends && ends < todayIST()) throw new Ask('The last day has already passed. Ask her for the right date.');
+    const days = whole(a.days_to_use, 'The days') ?? old?.valid_days ?? null;
+    if (days !== null && (days < 1 || days > 1000)) throw new Ask('The days to use it must be 1 to 1000.');
+    return {
+      title: old ? 'do_offer_change' : 'do_offer_new',
+      lines: [name, ...items.map((i) => `${i.name} × ${i.qty}`), ...(price === null ? [] : [`${formatINR(price)}${price ? ` · ${c.t(`offer_pay_${pay ?? 'start'}`)}` : ''}`]),
+        ...(ends ? [c.t('offer_till', { date: formatDate(ends, c.lang) })] : []), ...(days ? [`${c.t('offer_days')}: ${days}`] : []), ...(details ? [details] : [])],
+      careful: old?.clients.some((x) => x.state === 'going') ? ['Clients already on it keep what they joined for. The change is for new clients.'] : undefined,
+      run: () => save('save_offer', { p: { id: old?.id ?? null, name, price, pay: pay ?? 'start', details, ends_on: ends, valid_days: days, items: items.map(({ service_id, label, qty }) => ({ service_id, label, qty })) } }),
+    };
+  }
+  if (what === 'close' || what === 'open_again') {
+    const close = what === 'close';
+    const o = offerFrom(board.filter((x) => (close ? x.live : !x.live)), close ? undefined : 'No offer is closed.');
+    const past = !close && o.ends_on !== null && o.ends_on < todayIST();
+    const ends = past && a.no_last_day === true ? null : past ? need(realDay(a.last_day), 'Its last day has passed. Ask her for a new last day, or whether it has none.') : o.ends_on;
+    if (!close && ends && ends < todayIST()) throw new Ask('The last day has already passed. Ask her for the right date.');
+    return {
+      title: close ? 'do_offer_stop' : 'do_offer_change', lines: [o.name, ...(close ? [] : [c.t('offer_running')]), ...(!close && ends ? [c.t('offer_till', { date: formatDate(ends, c.lang) })] : [])], yes: close ? ['band', 'बंद'] : undefined,
+      careful: close ? ['New clients cannot join. Those already on it can finish it.'] : undefined,
+      run: () => save('save_offer', { p: { id: o.id, name: o.name, price: o.price, pay: o.pay, details: o.details, ends_on: ends, valid_days: o.valid_days, items: o.items, active: !close } }),
+    };
+  }
+  if (what === 'add_client') {
+    const o = offerFrom(board.filter((x) => x.live));
+    const who = await clientFrom(a);
+    const name = need(who.name, 'Ask her for the client\'s name.');
+    const phone = need(who.phone, `Ask her for ${name}'s phone number.`);
+    if (o.clients.some((x) => x.state === 'going' && x.phone === phone)) throw new Ask(`${name} is already on ${o.name}.`);
+    const price = whole(a.price, 'The price') ?? o.price;
+    const paid = need(whole(a.paid_now, 'What she paid') ?? (price === 0 ? 0 : null), `Ask her how much ${name} has paid now. Send 0 for nothing.`);
+    if (price !== null && paid > price) throw new Ask(`That is more than the price, ${price} rupees. Ask her again.`);
+    return {
+      title: 'do_offer_join', lines: [`${name} · ${formatPhone(phone)}`, o.name, ...(price === null ? [] : [formatINR(price)]), c.t('offer_paid', { paid: formatINR(paid) })], careful: paid ? [BILL] : undefined,
+      run: () => save('join_offer', { p_offer: o.id, p_phone: phone, p_name: name, p_price: price, p_paid: paid }),
+    };
+  }
+
+  // The rest is about one client who is already on an offer.
+  const said = need(str(a.client) || str(a.phone), 'Ask her which client.');
+  const phone = phoneOf(a.phone);
+  const fits = { service_done: (x: Offer['clients'][number]) => x.state === 'going' || x.state === 'expired', payment: isCurrent, undo_service: () => true, undo_payment: () => true, remove_client: isCurrent }[what];
+  const mine = board.flatMap((o) => o.clients.filter((x) => x.state !== 'cancelled' && fits(x) && (phone ? x.phone === phone : sameName(said, x.name))).map((x) => ({ offer: o, client: x })));
+  const going = mine.filter((x) => x.client.state === 'going');
+  const cards = str(a.offer) ? mine.filter((x) => named(str(a.offer), [x.offer], (o) => [o.name]).length) : going.length ? going : mine;
+  const card = pick(cards, (x) => `${x.client.name}, ${x.offer.name}, number ending ${x.client.phone_end}`, `${said} is not on ${str(a.offer) || 'any offer'}${mine.length ? `, only on: ${mine.map((x) => x.offer.name).join('; ')}` : ''}.`);
+  const k = card.client;
+  const first = (list(a.includes)[0] ?? {}) as Row;
+  const service = str(first.service) || str(first.own_words);
+  const one = (rows: typeof k.items, none: string) => (!service && rows.length === 1 ? rows[0]! : pick(named(service, rows, (i) => [i.name_en, i.name_hi]), (i) => i.name_en, rows.length ? `Ask her which one: ${rows.map((i) => i.name_en).join('; ')}.` : none));
+
+  if (what === 'service_done') {
+    const item = one(k.items.filter((i) => i.used < i.qty), `Everything in ${k.name}'s offer is already done.`);
+    const team = await helpers();
+    const by = need(given(a.staff) ? person(a.staff, team, c.me) : team.find((p) => p.id === c.me), 'Ask her who did it.');
+    return {
+      title: 'do_offer_use', lines: [k.name, card.offer.name, item.name_en, c.t('offer_left', { n: item.qty - item.used - 1 }), String(by.display_name)],
+      careful: [...(k.state === 'expired' ? [`Her time to use it ended on ${k.valid_till}.`] : []), ...(k.due ? [`She still has ${k.due} rupees to pay on this offer.`] : [])],
+      run: () => save('use_offer', { p_item: item.id, p_staff: by.id }),
+    };
+  }
+  if (what === 'undo_service') {
+    const item = one(k.items.filter((i) => i.used > 0), `Nothing is marked as done for ${k.name}.`);
+    const last = item.uses.at(-1)!;
+    return { title: 'do_offer_undo', lines: [k.name, card.offer.name, item.name_en, `${formatDate(last.done_on, c.lang)} · ${last.staff}`], run: () => save('undo_offer_use', { p_use: last.id }) };
+  }
+  if (what === 'payment') {
+    const paid = need(whole(a.paid_now, 'What she paid'), 'Ask her how much was paid.');
+    if (!paid) throw new Ask('Ask her how much was paid.');
+    if (k.due !== null && paid > k.due) throw new Ask(`${k.name} has only ${k.due} rupees left to pay on ${card.offer.name}. Ask her again.`);
+    return {
+      title: 'do_offer_pay', lines: [k.name, card.offer.name, c.t('offer_paid', { paid: formatINR(paid) }), ...(k.due !== null ? [c.t('offer_due', { due: formatINR(k.due - paid) })] : [])], careful: [BILL],
+      run: () => save('pay_offer', { p_id: k.id, p_amount: paid }),
+    };
+  }
+  if (what === 'undo_payment') {
+    const last = need(k.payments.at(-1), `No payment is noted for ${k.name}.`);
+    return { title: 'do_offer_undo', lines: [k.name, card.offer.name, `${formatDate(last.paid_on, c.lang)} · ${formatINR(last.amount)}`], careful: ['If a bill was made for it, that bill stays.'], run: () => save('undo_offer_payment', { p_payment: last.id }) };
+  }
+  return {
+    title: 'do_offer_off', lines: [k.name, card.offer.name], yes: ['hata', 'हटा'], careful: ['What she has had and paid so far stays in the records. This cannot be undone.'],
+    run: () => save('cancel_client_offer', { p_id: k.id }),
+  };
+}
+
 async function thisApp(a: Row, c: Ctx): Promise<Plan> {
   const what = oneOf(a.do, ['backup', 'language'], 'What should be done?');
   if (what === 'backup') return { title: 'backup_title', lines: [c.t('do_backup')], run: async () => { await saveBackup(); return { saved: true, note: 'The Excel file is in the downloads of this phone.' }; } };
@@ -1042,7 +1172,7 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
 }
 
 export const SCREENS: Record<string, string> = {
-  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', call_back: '/salon/callback',
+  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', offers: '/offers', call_back: '/salon/callback',
   bookings: '/bookings', new_booking: '/bookings/new', clients: '/clients', reports: '/reports', classes: '/classes', students: '/students', new_student: '/students/new', fees: '/fees',
   more: '/more', prices: '/more/catalog', courses: '/more/courses', team: '/more/team', class_times_and_holidays: '/more/slots', studio: '/more/studio', backup: '/more/backup', history: '/more/history', my_account: '/account',
 };
@@ -1062,7 +1192,7 @@ async function openScreen(a: Row, c: Ctx): Promise<Row> {
 export const ACTIONS = {
   booking, bill, udhaar_payment: udhaarPayment, close_day: closeDay, client,
   attendance, fees, admission, student, progress,
-  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, whatsapp,
+  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, whatsapp,
 } satisfies Record<string, (a: Row, c: Ctx) => Promise<Plan>>;
 
 /** A plan to say back to her, a finished answer, or a question to ask. */
