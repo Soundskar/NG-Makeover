@@ -12,7 +12,7 @@ import { VoiceAgent, type VoiceState } from './agent';
 const stateText: Record<VoiceState, TKey> = {
   off: 'ask_title', connecting: 'voice_connecting', listening: 'voice_listening', thinking: 'voice_thinking', speaking: 'voice_speaking',
 };
-const EXAMPLES: TKey[] = ['ask_eg_bookings', 'ask_eg_income', 'ask_eg_fees'];
+const EXAMPLES: TKey[] = ['ask_eg_day', 'ask_eg_income', 'ask_eg_fees'];
 
 interface Conversation {
   state: VoiceState;
@@ -102,7 +102,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-function useConversation(): Conversation {
+export function useConversation(): Conversation {
   const v = useContext(Ctx);
   if (!v) throw new Error('useConversation outside AssistantProvider');
   return v;

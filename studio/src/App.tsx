@@ -11,6 +11,7 @@ import type { Profile } from './lib/types';
 
 // Each area loads on first visit so the app opens fast on older phones.
 const HomePage = lazy(() => import('./features/dashboard/HomePage'));
+const MorningPage = lazy(() => import('./features/dashboard/MorningPage'));
 const LogVisitPage = lazy(() => import('./features/salon/LogVisitPage'));
 const MyDayPage = lazy(() => import('./features/salon/MyDayPage'));
 const SalonDayPage = lazy(() => import('./features/salon/SalonDayPage'));
@@ -92,6 +93,7 @@ export function App() {
         <Route index element={owner ? <HomePage /> : <Navigate to={home} replace />} />
         <Route path="account" element={<AccountPage />} />
 
+        {owner && <Route path="morning" element={<MorningPage />} />}
         {staff && <Route path="salon/new" element={<LogVisitPage />} />}
         {staff && <Route path="my-day" element={<MyDayPage />} />}
         {owner && <Route path="salon" element={<SalonDayPage />} />}

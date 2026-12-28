@@ -8,7 +8,7 @@ import { formatINR, sum } from '../../lib/money';
 import type { Lang } from '../../lib/types';
 import { waShareLink } from '../../lib/whatsapp';
 import { useBookings } from '../bookings/data';
-import { useClientsDue } from './CallbackPage';
+import { useClientsDue } from './DueClients';
 import { summarizeDay, useAdvancesOn, useClosing, useUdhaarCollections, useUdhaarStatus, useVisits, type DaySummary } from './data';
 import { VisitCard } from './VisitCard';
 

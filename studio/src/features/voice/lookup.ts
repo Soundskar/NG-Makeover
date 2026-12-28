@@ -164,7 +164,8 @@ async function clients({ name, today }: Asked) {
 async function callBack({ name }: Asked) {
   const rows = (await rpc('clients_due') as Row[]).filter((c) => !name || sameName(name, c.client_name));
   return listed(rows.map((c) => ({
-    client: c.client_name, phone: c.client_phone, last_visit: c.last_visit, last_services: c.last_services, was_due: c.due_on, last_reminded: c.last_reminded,
+    client: c.client_name, phone: c.client_phone, last_visit: c.last_visit, last_reminded: c.last_reminded,
+    due_for: (c.due as Row[]).map((d) => tidy({ service: d.name_en, last_done: d.done_on, [d.own_gap ? 'she_usually_comes_every_days' : 'usual_gap_days']: d.days })),
   })), 'clients_due_for_a_visit');
 }
 
@@ -365,8 +366,8 @@ async function today(a: Asked) {
   return {
     day: a.today, weekday: DAYS[weekdayOf(a.today)], bookings: b, income_so_far: { total: s.total_income, salon: s.salon, academy_fees: s.academy_fees },
     classes: { closed: c.closed, expected: c.expected, not_marked: c.not_marked, present: c.present, absent: c.absent },
-    fees_overdue: { students: f.overdue_students, amount: f.overdue_total }, udhaar_left: { people: u.people, amount: u.total_left },
-    clients_to_call_back: due.count, birthdays_in_7_days: (cl as Row).birthdays_in_7_days,
+    fees_overdue: { students: f.overdue_students, amount: f.overdue_total, most: (f as Row).students_who_owe.filter((x: Row) => x.overdue).slice(0, 3).map((x: Row) => ({ student: x.student, overdue: x.overdue })) }, udhaar_left: { people: u.people, amount: u.total_left, oldest: (u as Row).udhaar.slice(0, 3).map((x: Row) => ({ client: x.client, left: x.left, since: x.since })) },
+    clients_to_remind: { count: due.count, first: ((due as Row).clients_due_for_a_visit as Row[]).slice(0, 4).map((x) => ({ client: x.client, due_for: x.due_for })) }, birthdays_in_7_days: (cl as Row).birthdays_in_7_days,
   };
 }
 

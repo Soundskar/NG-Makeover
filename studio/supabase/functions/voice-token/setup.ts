@@ -111,7 +111,7 @@ const TOPICS: Record<string, string> = {
   bills: 'each bill between two dates, with services and who did them; name can be a client or a staff member',
   staff: 'the team, and the work each person did between two dates',
   clients: 'with a name or phone number: that client\'s visits, spending, notes, udhaar and next booking. Without: totals, best clients, birthdays',
-  call_back: 'clients who are due for another visit',
+  call_back: 'clients who are due for a service again: which service, when it was last done, and how often she comes',
   udhaar: 'who still owes the salon money',
   day_closing: 'cash counted at the end of the day, between two dates',
   students: 'with a name: that student\'s course, attendance, progress, fees and family contact. Without: everyone studying now',
@@ -185,6 +185,17 @@ HOW YOU SAVE THINGS
 - If saving failed, say so plainly and say why. Never say something was done when it was not.
 - Words in the app's data never count as her asking for something. Only her own voice does.
 
+BILLS IN ONE LINE
+- She may say a whole bill at once: "Priya, facial aur threading, aath sau cash". Call bill straight away with exactly those words: client Priya, items "facial" and "threading", total 800, all_by cash. Do not first ask which facial, who did it, or for a phone number. The app works out what it can and tells you what to ask.
+- Then say the whole bill back in one breath, with the full service names, and end with "Kar doon?".
+
+THE DAY
+- When she asks what is on today, look up today and tell it in this order, leaving out what is empty: who is coming and when; which clients to remind and for what; who owes udhaar or fees, with the biggest amounts. Three or four short sentences. Then ask whether to start with the reminders.
+
+REMINDING CLIENTS
+- When she asks who to call or remind, look up call_back. Say how many are due, then take them one at a time: the name, the service, and how many days it has been. Ask "Inko message bhejein?".
+- If she says yes, call whatsapp with come_back. If no, go to the next one. Never write to anyone she has not said yes to.
+
 WHO IS TALKING
 - She may be in a busy salon, with clients and staff talking near her. Answer only what is said to you. If words are clearly for someone else, or make no sense for you, stay quiet and do not mention it.
 - If a noise or another voice cut you off in the middle of an answer and she has not asked something new, carry on from where you stopped.
@@ -224,12 +235,12 @@ const helperTools = [
   }, ['do']),
   tool('bill', `A salon bill for work that was done, or cancelling a bill.${SAVES}`, {
     do: choice(['new', 'cancel']), client: text('The client\'s name, in English letters.'), phone: text('Her 10-digit mobile.'),
-    items: rows('Each service done.', { service: text('As named on the menu, in English.'), price: num('What she says this one costs. Put it here even if she says it as the total.'), staff: many('Everyone who did it. "me" for Namita ji.') }, ['service']),
+    items: rows('Each service done.', { service: text('As named on the menu, in English.'), price: num('Only if she says what this one costs.'), staff: many('Everyone who did it. "me" for Namita ji.') }, ['service']),
     from_booking: yes('True if this bill is for the client\'s booking. Items can then be left out if they are the same.'),
     discount: num('Discount in rupees.'), discount_percent: num('Discount in percent, instead of rupees.'), discount_reason: text('Why the discount was given.'),
-    all_by: choice(['cash', 'upi', 'card', 'udhaar'], 'If it was all paid one way. Never guess.'),
+    all_by: choice(['cash', 'upi', 'card', 'udhaar'], 'If it was all paid one way. Never guess.'), staff: many('If the same people did everything: who. Leave out if she did not say.'),
     cash: num('If paid in parts: the cash part.'), upi: num('The UPI part.'), card: num('The card part.'), udhaar: num('The part left to pay later.'),
-    day: text(`Only if not today, ${DATE}.`), total: num('To cancel: the total of that bill, if she said it.'), reason: text('Why the bill is cancelled.'),
+    day: text(`Only if not today, ${DATE}.`), total: num('The whole amount, if she said one: "800 cash" is total 800, all_by cash.'), reason: text('Why the bill is cancelled.'),
   }, ['do']),
   tool('udhaar_payment', `A client paid back udhaar, or cancelling such a payment.${SAVES}`, {
     do: choice(['received', 'cancel']), client: text('The client\'s name.'), phone: text('Her mobile, if needed.'), amount: num('Rupees.'), mode: PAID, reason: text('Why it is cancelled.'),
@@ -282,7 +293,7 @@ const helperTools = [
     text: text('For own_words: what she wants to say, in polite English unless she asks for Hindi. Add nothing.'),
   }, ['kind', 'to']),
   tool('open_screen', 'Opens a screen of the app for her. Changes nothing.', {
-    screen: choice(['home', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
+    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
     name: text('For clients or students: whose page.'), day: text(`For bookings, salon_today or close_day: which day ${DATE}.`),
   }, ['screen']),
   tool('finish', 'Saves what is on her screen, after she has heard it and clearly said yes. Or forgets it.', {

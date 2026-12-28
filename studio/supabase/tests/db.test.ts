@@ -499,6 +499,42 @@ describe('reports and call-backs', () => {
   });
 });
 
+describe('reminders for each service', () => {
+  const daysAgo = async (n: number) => (await su<{ d: string }>(`select (today_ist() - $1::int)::text as d`, [n]))[0]!.d;
+  const visit = async (phone: string, ago: number, ...names: string[]) => as('owner', `select log_visit($1::jsonb)`, [JSON.stringify({
+    visit_date: await daysAgo(ago), client_name: 'Test', client_phone: phone, paid_cash: names.length * 100,
+    lines: await Promise.all(names.map(async (n) => ({ service_id: await serviceId(n), price: 100, staff_id: U.staff }))),
+  })]);
+  const due = async (phone: string) => (await as<{ due: { name_en: string; days: number; own_gap: boolean }[] }>('owner',
+    `select due from clients_due() where client_phone = $1`, [phone]))[0]?.due.map((d) => [d.name_en, d.days, d.own_gap]);
+
+  it('follows eyebrows and facials separately', async () => {
+    await visit('9700000001', 10, 'Threading · Eyebrows', 'Hydra facial');
+    expect(await due('9700000001')).toEqual([['Threading · Eyebrows', 7, false]]);
+    await visit('9700000002', 31, 'Threading · Eyebrows', 'Hydra facial');
+    expect(await due('9700000002')).toEqual([['Threading · Eyebrows', 7, false], ['Hydra facial', 30, false]]);
+  });
+  it('uses her own gap once she has come three times', async () => {
+    for (const ago of [54, 32, 12]) await visit('9700000003', ago, 'Threading · Eyebrows'); // every 20 to 22 days
+    expect(await due('9700000003')).toBeUndefined();
+    for (const ago of [66, 44, 22]) await visit('9700000004', ago, 'Threading · Eyebrows');
+    expect(await due('9700000004')).toEqual([['Threading · Eyebrows', 22, true]]);
+  });
+  it('takes one facial or arm wax for another', async () => {
+    await visit('9700000005', 40, 'Hydra facial', 'Rica wax · Full arms');
+    await visit('9700000005', 5, 'Korean Hydra facial', 'Simple wax · Full arms');
+    expect(await due('9700000005')).toBeUndefined();
+  });
+  it('lets go of a service she has stopped taking, and waits after a visit', async () => {
+    await visit('9700000006', 100, 'Hydra facial');
+    await visit('9700000006', 8, 'Threading · Eyebrows');
+    expect(await due('9700000006')).toEqual([['Threading · Eyebrows', 7, false]]);
+    await visit('9700000007', 40, 'Hydra facial');
+    await visit('9700000007', 1, 'Threading · Eyebrows');
+    expect(await due('9700000007')).toBeUndefined();
+  });
+});
+
 describe('clients, bookings and reviews', () => {
   const log = (who: Who, p: Record<string, unknown>) =>
     as<{ id: string }>(who, `select log_visit($1::jsonb) as id`, [JSON.stringify(p)]);
@@ -651,7 +687,7 @@ describe('salon improvements', () => {
 
   it('splits threading into four and hides the old item', async () => {
     const rows = await su(`select name_en, active, price_min, price_max, rebook_days from services where name_en like 'Threading%' order by sort, name_en`);
-    const part = (n: string) => ({ name_en: `Threading · ${n}`, active: true, price_min: 30, price_max: 50, rebook_days: 21 });
+    const part = (n: string) => ({ name_en: `Threading · ${n}`, active: true, price_min: 30, price_max: 50, rebook_days: n === 'Eyebrows' ? 7 : 21 });
     expect(rows.filter((r) => r.active)).toEqual(['Eyebrows', 'Forehead', 'Upper lip', 'Chin'].map(part));
     expect(rows.filter((r) => !r.active)).toHaveLength(1);
   });

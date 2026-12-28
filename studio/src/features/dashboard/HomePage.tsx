@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle, BellRing, Cake, CalendarCheck, CalendarClock, ChevronRight, HandCoins, HardDriveDownload, Lock, IndianRupee, PhoneCall, ReceiptIndianRupee, UserPlus, UserX,
+  AlertTriangle, BellRing, Cake, CalendarCheck, CalendarClock, ChevronRight, HandCoins, HardDriveDownload, Lock, IndianRupee, PhoneCall, ReceiptIndianRupee, Sun, UserPlus, UserX,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -15,7 +15,7 @@ import { must, supabase } from '../../lib/supabase';
 import type { Attendance } from '../../lib/types';
 import { useBookings } from '../bookings/data';
 import { useClientList } from '../clients/data';
-import { useClientsDue } from '../salon/CallbackPage';
+import { useClientsDue } from '../salon/DueClients';
 import { Assistant } from '../voice/Assistant';
 import { summarizeDay, useClosing, useUdhaarStatus, useVisits } from '../salon/data';
 import { useActiveEnrollments, useFeeStatus, useSettings } from '../students/data';
@@ -129,6 +129,15 @@ export default function HomePage() {
       <Greeting name={me.display_name} action={<LanguageButton />} />
 
       {me.is_owner && <Assistant />}
+
+      <Link to="/morning" className="card card-link row" style={{ display: 'flex' }}>
+        <span className="row-icon warning"><Sun /></span>
+        <span className="grow">
+          <strong style={{ display: 'block' }}>{t('morning_title')}</strong>
+          <span className="muted small">{t('morning_sub')}</span>
+        </span>
+        <ChevronRight className="chev" />
+      </Link>
 
       <Link to="/salon" className="card card-link stack" style={{ gap: 2 }}>
         <div className="row-between"><span className="stat-label">{t('home_salon_today')}</span><ChevronRight className="chev" /></div>

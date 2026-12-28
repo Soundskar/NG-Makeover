@@ -195,3 +195,26 @@ export function payModeLabel(
   if (v.paid_udhaar) parts.push(t('udhaar'));
   return parts.join(' + ');
 }
+
+export interface ClientOwes {
+  phone: string;
+  name: string | null;
+  owed: number;
+  since: string;
+  entries: number;
+}
+
+/** What each client owes, longest waiting first. */
+export function groupByClient(rows: UdhaarStatus[]): ClientOwes[] {
+  const by = new Map<string, ClientOwes>();
+  for (const r of rows) {
+    if (r.outstanding <= 0 || !r.client_phone) continue;
+    const c = by.get(r.client_phone) ?? { phone: r.client_phone, name: r.client_name, owed: 0, since: r.visit_date, entries: 0 };
+    c.owed += r.outstanding;
+    c.entries += 1;
+    if (r.visit_date < c.since) c.since = r.visit_date;
+    c.name = c.name ?? r.client_name;
+    by.set(r.client_phone, c);
+  }
+  return [...by.values()].sort((a, b) => a.since.localeCompare(b.since));
+}

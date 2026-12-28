@@ -8,9 +8,11 @@ import { formatPhone, normalizePhone, waLink } from '../../lib/whatsapp';
 import { overlaps } from '../bookings/data';
 import { birthdayMessage, bookingMessage, reviewMessage } from '../clients/data';
 import { needsPrice, priceLabel } from '../salon/data';
+import { dueMessage, type DueClient, type DueService } from '../salon/due';
 import { reminderMessage } from '../students/messages';
 import { all, hhmm, isDay, people, type Row } from './lookup';
 import { closestNames, sameName } from './names';
+import { readBill } from './oneline';
 
 // What the voice assistant can do in the app. Nothing in here saves by itself:
 // each action checks what she asked for, by the same rules as the screen with the
@@ -175,6 +177,15 @@ function serviceFrom(said: unknown, m: Awaited<ReturnType<typeof menu>>, hiddenT
   const hits = byName.length ? byName : named(s, items, (x) => [x.name_en, x.name_hi, m.catOf(x)]);
   return pick(hits, (x) => `${x.name_en} (${priceLabel(x, 'from')})`, `"${s}" is not on the menu. Look up prices for the right name.`);
 }
+/** Everything on the menu the words could mean. */
+function servicesLike(said: unknown, m: Awaited<ReturnType<typeof menu>>): Service[] {
+  const s = need(str(said), 'Ask her which service was done.');
+  const items = m.services.filter((x) => x.active);
+  const byName = named(s, items, (x) => [x.name_en]);
+  const hits = byName.length ? byName : named(s, items, (x) => [x.name_en, x.name_hi, m.catOf(x)]);
+  if (!hits.length) throw new Ask(`"${s}" is not on the menu. Look up prices for the right name.`);
+  return hits;
+}
 
 const PAY = ['cash', 'upi', 'card'] as const;
 const PAY_FEES = ['cash', 'upi', 'card', 'bank'] as const;
@@ -316,24 +327,42 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
   ]);
   const theirs = open.filter((b) => (who.phone ? b.client_phone === who.phone : sameName(who.name ?? '', b.client_name)));
   const todays = theirs.filter((b) => b.day === day);
-  if (todays.length && !given(a.from_booking)) {
-    throw new Ask(`${todays[0]!.client_name} has a booking that day: ${hhmm(todays[0]!.start_time)}, ${todays[0]!.services_text ?? 'no service'}. Ask her if this bill is for that booking, then send from_booking true or false.`);
+  if (todays.length > 1 && !given(a.from_booking)) {
+    throw new Ask(`${todays[0]!.client_name} has ${todays.length} bookings that day. Ask her if this bill is for one of them, then send from_booking true or false.`);
   }
-  const from = a.from_booking === true || str(a.from_booking) === 'true'
+  // One booking that day is what she came for. It is said back, so she can say no.
+  const from = todays.length === 1 && !given(a.from_booking) ? todays[0]!
+    : a.from_booking === true || str(a.from_booking) === 'true'
     ? pick(todays.length ? todays : theirs, (b) => `${b.client_name}, ${b.day} ${hhmm(b.start_time)}`, 'No open booking for this client.') : null;
   const client = from ? { phone: from.client_phone, name: from.client_name } : who;
 
   const items = list(a.items) as Row[];
-  // "Fifty rupees, cash" for one service is also its price. It is read back to her either way.
-  const said = [a.total, a.cash, a.upi, a.card, a.udhaar].some(given) && items.length === 1 && !given(a.discount) && !given(a.discount_percent)
-    ? whole(a.total, 'The total') ?? sum(['cash', 'upi', 'card', 'udhaar'].map((k) => whole(a[k], 'The payment') ?? 0)) : null;
-  const wanted: { service: Service; price: number; staff: Row[] }[] = items.length ? items.map((i) => {
-    const service = serviceFrom(i.service, m);
-    const price = whole(i.price, 'The price') ?? (needsPrice(service) && said ? said : null);
-    if (price === null && needsPrice(service)) throw new Ask(`${service.name_en} has no fixed price (${priceLabel(service, 'from')}). Ask her how much to charge.`);
-    const staff = list(i.staff).map((p) => person(p, team, c.me));
-    if (!staff.length) throw new Ask(`Ask her who did ${service.name_en}. The team: ${team.map((p) => p.display_name).join(', ')}.`);
-    return { service, price: price ?? service.price, staff: staff.filter((p, n) => staff.findIndex((q) => q.id === p.id) === n) };
+  const inParts = [a.cash, a.upi, a.card, a.udhaar].some(given);
+  const less = given(a.discount) || given(a.discount_percent);
+  // "800 cash" is also what the services come to, unless there is a discount. It is read back to her either way.
+  const said = less ? null : whole(a.total, 'The total') ?? (inParts ? sum(['cash', 'upi', 'card', 'udhaar'].map((k) => whole(a[k], 'The payment') ?? 0)) : null);
+  const nobody = items.length > 0 && items.every((i) => !list(i.staff).length) && !given(a.staff);
+  const guesses: string[] = [];
+  const read = items.length ? await (async () => {
+    const wants = items.map((i) => ({ options: servicesLike(i.service, m), price: whole(i.price, 'The price') }));
+    const had = client.phone && wants.some((w) => w.options.length > 1)
+      ? (must(await supabase.from('visits').select('*, visit_lines(*)').eq('client_phone', client.phone).eq('voided', false)
+        .order('visit_date', { ascending: false }).order('created_at', { ascending: false }).limit(20)) as Row[])
+        .flatMap((v) => (v.visit_lines as Row[]).map((l) => l.service_id as string)) : [];
+    const r = readBill(wants, said, had);
+    if (r.ok) {
+      for (const n of r.guessed) guesses.push(`"${str(items[n]!.service)}" was taken as ${r.lines[n]!.service.name_en}. Say that full name so she can correct it.`);
+      return r.lines;
+    }
+    const word = str(items[r.item]!.service);
+    if (r.why === 'which') throw new Ask(`"${word}" can be several things. Ask her which one: ${r.options.slice(0, 8).map((x) => `${x.name_en} (${priceLabel(x, 'from')})`).join('; ')}.`);
+    throw new Ask(`${r.options[0]!.name_en} has no fixed price (${priceLabel(r.options[0]!, 'from')}). Ask her only this: how much ${said ? `of the ${said} ` : ''}was for the ${word}? Then send everything again, with that as its price.`);
+  })() : [];
+  const wanted: { service: Service; price: number; staff: Row[] }[] = items.length ? items.map((i, n) => {
+    const own = list(i.staff).length ? list(i.staff) : list(a.staff);
+    // Nobody named: the person from the booking, or Namita ji, as on the bill screen.
+    const names = own.length ? own.map((p) => person(p, team, c.me)) : [team.find((p) => p.id === from?.staff_id) ?? person('me', team, c.me)];
+    return { ...read[n]!, staff: names.filter((p, k) => names.findIndex((q) => q.id === p.id) === k) };
   }) : (from?.service_ids ?? []).map((id, _, ids) => {
     const service = m.services.find((s) => s.id === id)!;
     const agreed = ids.length === 1 ? from!.quoted : null;
@@ -363,6 +392,9 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
   }
   const paid = parts.cash + parts.upi + parts.card + parts.udhaar;
   if (due && !paid) throw new Ask(`The bill comes to ${due}${advance ? ` after the advance of ${advance}` : ''}. Ask her how it was paid.`);
+  if (said !== null && said < subtotal && !advance) {
+    throw new Ask(`On the menu this comes to ${subtotal} (${wanted.map((l) => `${l.service.name_en} ${l.price}`).join(', ')}), but she said ${said}. Ask her: is ${subtotal - said} a discount, and why? Then send it as the discount with its reason.`);
+  }
   if (paid !== due) throw new Ask(`The bill comes to ${due}${advance ? ` after the advance of ${advance}` : ''}, but the payment adds up to ${paid}. Ask her about the difference.`);
   if (parts.udhaar && !client.name) throw new Ask('Udhaar needs the client\'s name. Ask her.');
   if (parts.udhaar && !client.phone) throw new Ask('Udhaar needs the client\'s phone number. Ask her.');
@@ -380,7 +412,11 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
         ...(['cash', 'upi', 'card', 'udhaar'] as const).filter((k) => parts[k]).map((k) => `${c.t(k)} ${formatINR(parts[k])}`)].join(' + '),
     ].filter(Boolean),
     careful: [
+      ...guesses,
+      ...(nobody ? [`She did not say who did the work, so it is under ${[...new Set(wanted.flatMap((l) => l.staff.map((p) => p.display_name)))].join(', ')}. Say so.`] : []),
+      ...(from && !given(a.from_booking) ? [`This closes ${from.client_name}'s ${hhmm(from.start_time)} booking today.`] : []),
       ...(!client.name && !client.phone ? ['No client name on this bill.'] : []),
+      ...(client.name && !client.phone ? [`${client.name} has no phone number saved, so the app cannot remind her later. Say she can give the number now, but do not wait for it.`] : []),
       ...(owed ? [`${client.name} still owes ${formatINR(owed)} udhaar from before. Mention it.`] : []),
     ],
     run: async () => {
@@ -947,8 +983,15 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
       text = reviewMessage({ t: c.t, studio: name, name: w.name, link: s.google_review_url });
       after = () => supabase.rpc('mark_review_asked', { p_phone: w.phone });
     } else if (kind === 'come_back') {
-      const card = must(await supabase.rpc('client_card', { p_phone: w.phone })) as Row | null;
-      text = c.t('callback_msg', { name: first(w.name), service: (card?.last_services ?? '').split(', ')[0] || c.t('booking_your_visit'), studio: name });
+      const [due, card] = await Promise.all([
+        supabase.rpc('clients_due').then((r) => (must(r) as DueClient[]).find((x) => x.client_phone === w.phone)?.due),
+        supabase.rpc('client_card', { p_phone: w.phone }).then((r) => must(r) as Row | null),
+      ]);
+      if (!due && card?.last_visit === todayIST()) throw new Ask(`${w.name} was here today, so a reminder would look odd. Ask her what the message should say, and use own_words.`);
+      // Not due by the app's count, but she wants to write: go by the last visit.
+      if (!due && !card?.last_visit) throw new Ask(`${w.name} has not been to the salon yet. Ask her what the message should say, and use own_words.`);
+      const about = due ?? [{ name_en: (card!.last_services as string).split(', ')[0]!, name_hi: null, done_on: card!.last_visit } as unknown as DueService];
+      text = dueMessage({ t: c.t, lang: c.lang, studio: name, client: { client_name: w.name, due: about }, today: todayIST() });
       after = () => supabase.from('client_followups').insert({ client_phone: w.phone, kind: 'reminded' });
     } else text = need(str(a.text), 'Ask her what the message should say.');
   }
@@ -958,7 +1001,7 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
 }
 
 export const SCREENS: Record<string, string> = {
-  home: '/', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', call_back: '/salon/callback',
+  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', call_back: '/salon/callback',
   bookings: '/bookings', new_booking: '/bookings/new', clients: '/clients', reports: '/reports', classes: '/classes', students: '/students', new_student: '/students/new', fees: '/fees',
   more: '/more', prices: '/more/catalog', courses: '/more/courses', team: '/more/team', class_times_and_holidays: '/more/slots', studio: '/more/studio', backup: '/more/backup', history: '/more/history', my_account: '/account',
 };

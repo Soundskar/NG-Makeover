@@ -7,19 +7,11 @@ import { useI18n } from '../../i18n/i18n';
 import { addDays, formatDate, todayIST } from '../../lib/dates';
 import { formatINR, sum } from '../../lib/money';
 import { must, supabase } from '../../lib/supabase';
-import type { UdhaarCollection, UdhaarStatus } from '../../lib/types';
+import type { UdhaarCollection } from '../../lib/types';
 import { formatPhone, telLink, waLink } from '../../lib/whatsapp';
 import { useSettings } from '../students/data';
-import { useUdhaarStatus } from './data';
+import { groupByClient, useUdhaarStatus, type ClientOwes } from './data';
 import { CancelCollectionSheet, CollectSheet } from './UdhaarSheets';
-
-interface ClientOwes {
-  phone: string;
-  name: string | null;
-  owed: number;
-  since: string;
-  entries: number;
-}
 
 /** Owner: who owes udhaar, reminders, and collecting it. */
 export default function UdhaarPage() {
@@ -122,16 +114,3 @@ export default function UdhaarPage() {
 }
 
 /** One row per client (by phone), oldest debt first. */
-function groupByClient(rows: UdhaarStatus[]): ClientOwes[] {
-  const by = new Map<string, ClientOwes>();
-  for (const r of rows) {
-    if (r.outstanding <= 0 || !r.client_phone) continue;
-    const c = by.get(r.client_phone) ?? { phone: r.client_phone, name: r.client_name, owed: 0, since: r.visit_date, entries: 0 };
-    c.owed += r.outstanding;
-    c.entries += 1;
-    if (r.visit_date < c.since) c.since = r.visit_date;
-    c.name = c.name ?? r.client_name;
-    by.set(r.client_phone, c);
-  }
-  return [...by.values()].sort((a, b) => a.since.localeCompare(b.since));
-}
