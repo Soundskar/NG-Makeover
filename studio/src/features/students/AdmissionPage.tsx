@@ -4,14 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTeam } from '../../auth/auth';
 import { CheckRow, Choices, ErrorBox, Field, Loaded, Money, MoneyInput, Page, PhoneInput, TopBar, useToast } from '../../components/ui';
-import { useI18n } from '../../i18n/i18n';
+import { errorText, useI18n } from '../../i18n/i18n';
 import { addMonthsFractional, formatTime, todayIST, weekdayName } from '../../lib/dates';
 import { formatINR } from '../../lib/money';
 import { defaultDays, slotLoad, WEEK_ORDER } from '../../lib/schedule';
 import { must, supabase } from '../../lib/supabase';
 import { nameOf, type PayMode, type Student } from '../../lib/types';
 import { normalizePhone } from '../../lib/whatsapp';
-import { SOURCES, useActiveEnrollments, useCourses, useSettings, type Source } from './data';
+import { enquiryBooked, useEnquiry } from '../enquiries/data';
+import { SourceChips } from './SourceChips';
+import { useActiveEnrollments, useCourses, useSettings, type Source } from './data';
 import { PlanEditor, planIsValid, toRows, type PlanRow } from './PlanEditor';
 
 export const payModeOptions = (t: (k: PayMode) => string) => [
@@ -77,6 +79,15 @@ export default function AdmissionPage() {
   const trainers = useMemo(() => (team.data ?? []).filter((p) => p.active && p.is_trainer), [team.data]);
   const chosenDays = days ?? defaultDays(settings.data?.settings.weekly_off ?? 0);
 
+  // Made from an enquiry: what she told us then is filled in, and saving marks it booked.
+  const enquiryId = params.get('enquiry');
+  const enquiry = useEnquiry(enquiryId).data;
+  useEffect(() => {
+    if (!enquiry) return;
+    setName((x) => x || enquiry.name); setPhone((x) => x || (enquiry.phone ?? '')); setSource((x) => x ?? enquiry.heard_from);
+    setD((x) => (x.notes ? x : { ...x, notes: enquiry.note ?? '' }));
+  }, [enquiry]);
+
   // Picking a course fills in its end date and fee.
   useEffect(() => {
     if (!course) return;
@@ -133,6 +144,11 @@ export default function AdmissionPage() {
     },
     onSuccess: (r) => {
       for (const k of ['students', 'fee-status', 'active-enrollments', 'student']) qc.invalidateQueries({ queryKey: [k] });
+      // The admission is saved by now, so a failure here must not offer to save it again.
+      if (enquiryId) {
+        enquiryBooked(enquiryId).then(() => qc.invalidateQueries({ queryKey: ['enquiries'] }))
+          .catch((e: unknown) => toast({ kind: 'error', text: errorText(e, t) }));
+      }
       toast({ kind: 'success', text: t('adm_saved') });
       navigate(`/students/${r.student_id}`, { replace: true, state: { receiptFor: r.payment_id } });
     },
@@ -169,13 +185,7 @@ export default function AdmissionPage() {
             )}
             <div className="field">
               <span className="field-label">{t('source')}</span>
-              <div className="chips" style={{ flexWrap: 'wrap' }}>
-                {SOURCES.map((s) => (
-                  <button key={s} type="button" className="chip" aria-pressed={source === s} onClick={() => setSource(source === s ? null : s)}>
-                    {t(`source_${s}`)}
-                  </button>
-                ))}
-              </div>
+              <SourceChips value={source} onChange={setSource} />
             </div>
             <button type="button" className="btn btn-secondary btn-block" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>
               {t('more_details')} <ChevronDown style={{ transform: moreOpen ? 'rotate(180deg)' : undefined, transition: 'transform 0.25s' }} />

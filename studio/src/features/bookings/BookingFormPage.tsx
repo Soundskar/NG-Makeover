@@ -16,6 +16,7 @@ import { normalizePhone, waLink } from '../../lib/whatsapp';
 import { bookingMessage, useClientCard } from '../clients/data';
 import { priceLabel, useServiceCatalog } from '../salon/data';
 import { payModeOptions } from '../students/AdmissionPage';
+import { enquiryBooked, useEnquiry } from '../enquiries/data';
 import { useSettings } from '../students/data';
 import { overlaps, useBooking, useBookings } from './data';
 import { iconFor, picturesHelp, ServiceIcon } from '../../components/ServiceIcon';
@@ -67,6 +68,18 @@ export default function BookingFormPage() {
     setLoaded(true);
   }, [existing.data, loaded]);
 
+  // Made from an enquiry: what she told us then is filled in, and saving marks it booked.
+  const enquiryId = params.get('enquiry');
+  const enquiry = useEnquiry(enquiryId).data;
+  useEffect(() => {
+    if (!enquiry) return;
+    setPhone((x) => x || (enquiry.phone ?? '')); setName((x) => x || enquiry.name); setNote((x) => x || (enquiry.note ?? ''));
+    if (enquiry.event_day && enquiry.event_day >= today) setDay(enquiry.event_day);
+    if (enquiry.price_told != null) { setQuoted(enquiry.price_told); setQuotedTouched(true); }
+    // Once, when it arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enquiry?.id]);
+
   const ten = normalizePhone(phone);
   const card = useClientCard(phone);
   // A known client: fill in her name (unless one was typed).
@@ -107,10 +120,11 @@ export default function BookingFormPage() {
       if (!editId && advance && advance > 0) {
         must(await supabase.rpc('add_advance', { p_appointment: b.id, p_amount: advance, p_mode: advanceMode, p_request: ids.advance }));
       }
+      if (enquiryId) await enquiryBooked(enquiryId);
       return b;
     },
     onSuccess: (b) => {
-      for (const k of ['bookings', 'booking', 'client', 'clients', 'client-card', 'clients-due']) qc.invalidateQueries({ queryKey: [k] });
+      for (const k of ['bookings', 'booking', 'client', 'clients', 'client-card', 'clients-due', 'enquiries']) qc.invalidateQueries({ queryKey: [k] });
       haptic('success');
       if (editId) {
         toast({ kind: 'success', text: t('saved') });

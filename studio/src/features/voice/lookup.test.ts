@@ -27,7 +27,7 @@ describe('the assistant', () => {
   it('can only read', () => {
     expect(code).not.toMatch(/\.(insert|update|upsert|delete)\(/);
     const called = [...code.matchAll(/rpc\('(\w+)'/g)].map((m) => m[1]);
-    expect(new Set(called)).toEqual(new Set(['studio_report', 'work_by_staff', 'client_list', 'client_card', 'clients_due']));
+    expect(new Set(called)).toEqual(new Set(['studio_report', 'growth_report', 'work_by_staff', 'client_list', 'client_card', 'clients_due']));
   });
   it('refuses unknown topics and bad dates', async () => {
     expect(await lookUp('toString', {})).toHaveProperty('error');

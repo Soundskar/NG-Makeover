@@ -11,9 +11,12 @@ import { saveBackup } from '../settings/backup';
 import { manage } from '../settings/team';
 import { isCurrent, isOpen, offersBoard, type Offer, type OfferPay } from '../offers/data';
 import { membershipsBoard } from '../memberships/data';
+import { LOST, WANTS, enquiries, type EnquiryStatus } from '../enquiries/data';
 import { needsPrice, priceLabel } from '../salon/data';
+import { DISCOUNT_NOTES, DISCOUNT_REASONS } from '../salon/discounts';
 import { dueMessage, type DueClient, type DueService } from '../salon/due';
 import { helpLink } from '../help/data';
+import { SOURCES } from '../students/data';
 import { reminderMessage } from '../students/messages';
 import { all, hhmm, isDay, people, type Row } from './lookup';
 import { closestNames, sameName } from './names';
@@ -385,7 +388,8 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
   const percent = given(a.discount_percent) ? Number(a.discount_percent) : null;
   if (percent !== null && !(percent >= 0 && percent <= 100)) throw new Ask('The discount percent must be 0 to 100.');
   const discount = percent ? discountFrom(subtotal, 'percent', percent) : rupees ?? 0;
-  const why = discount ? need(str(a.discount_reason), 'A discount needs a reason. Ask her.') : null;
+  const reason = discount ? oneOf(a.discount_reason, DISCOUNT_REASONS, 'A discount needs a reason. Ask her why it was given.') : null;
+  const why = reason === 'other' ? need(str(a.discount_note), 'Send her reason for the discount in discount_note, in a few words.') : reason && DISCOUNT_NOTES[reason];
   const total = subtotal - discount;
 
   const held = from ? sum((must(await supabase.from('appointment_advances').select('amount').eq('appointment_id', from.id).eq('voided', false)) as Row[]).map((x) => x.amount)) : 0;
@@ -406,6 +410,11 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
   if (parts.udhaar && !client.name) throw new Ask('Udhaar needs the client\'s name. Ask her.');
   if (parts.udhaar && !client.phone) throw new Ask('Udhaar needs the client\'s phone number. Ask her.');
   const owed = client.phone ? sum((must(await supabase.rpc('udhaar_for_phone', { p_phone: client.phone })) as Row[]).map((r) => r.outstanding)) : 0;
+  // Asked once per client, as on the bill screen, and only with a number to keep it under.
+  const before = given(a.first_time) ? !(a.first_time === true || str(a.first_time) === 'true') : null;
+  const heard = given(a.heard_from) ? oneOf(a.heard_from, SOURCES, 'Where did she hear about the salon?') : null;
+  const card = client.phone ? must(await supabase.rpc('client_card', { p_phone: client.phone })) as Row | null : null;
+  const unknown = card?.visits === 0 && card.came_before == null && before === null;
 
   return {
     title: 'do_bill_new',
@@ -413,7 +422,9 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
       ...(client.name || client.phone ? [[client.name, client.phone && formatPhone(client.phone)].filter(Boolean).join(' · ')] : []),
       ...(day !== today ? [formatDate(day, c.lang)] : []),
       ...wanted.map((l) => `${l.service.name_en} · ${formatINR(l.price)} · ${l.staff.map((p) => p.display_name).join(' + ')}`),
-      ...(discount ? [`${c.t('discount')}: ${formatINR(discount)} (${why})`] : []),
+      ...(discount ? [`${c.t('discount')}: ${formatINR(discount)} (${reason === 'other' ? why : c.t(`discount_reason_${reason!}`)})`] : []),
+      ...(client.phone && before !== null ? [c.t(before ? 'bill_before' : 'bill_first')] : []),
+      ...(client.phone && heard ? [`${c.t('bill_heard')}: ${c.t(`source_${heard}`)}`] : []),
       `${c.t('total')}: ${formatINR(total)}`,
       [...(advance ? [`${c.t('do_advance')} ${formatINR(advance)}`] : []),
         ...(['cash', 'upi', 'card', 'udhaar'] as const).filter((k) => parts[k]).map((k) => `${c.t(k)} ${formatINR(parts[k])}`)].join(' + '),
@@ -431,10 +442,10 @@ async function bill(a: Row, c: Ctx): Promise<Plan> {
       must(await supabase.rpc('log_visit', { p: {
         request_id: request,
         paid_cash: parts.cash, paid_upi: parts.upi, paid_card: parts.card, paid_udhaar: parts.udhaar, paid_advance: advance,
-        appointment_id: from?.id ?? null, discount, discount_note: why, visit_date: day, client_name: client.name, client_phone: client.phone,
+        appointment_id: from?.id ?? null, discount, discount_note: why, came_before: before, heard_from: heard, visit_date: day, client_name: client.name, client_phone: client.phone,
         lines: wanted.map((l) => ({ service_id: l.service.id, price: l.price, staff_id: l.staff[0]!.id, shared_with: l.staff.slice(1).map((p) => p.id) })),
       } }));
-      return { saved: true, total };
+      return { saved: true, total, ...(unknown && { ask_her_once: `This is ${client.name ?? 'her'}'s first bill in the app. Ask in one short question: did she come for the first time, and if so, where did she hear about the salon? Then save it with the client tool. If she does not know, leave it.` }) };
     },
   };
 }
@@ -528,7 +539,15 @@ async function client(a: Row, c: Ctx): Promise<Plan> {
     row.birth_day = +m[1]!; row.birth_month = +m[2]!;
     lines.push(`${c.t('client_birthday')}: ${formatDate(`2000-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`, c.lang, false)}`);
   }
-  if (!Object.keys(row).length) throw new Ask('Ask her what to change: the name, a note, or the birthday.');
+  if (given(a.first_time)) {
+    row.came_before = !(a.first_time === true || str(a.first_time) === 'true');
+    lines.push(c.t(row.came_before ? 'bill_before' : 'bill_first'));
+  }
+  if (given(a.heard_from)) {
+    row.heard_from = oneOf(a.heard_from, SOURCES, 'Where did she hear about the salon?');
+    lines.push(`${c.t('bill_heard')}: ${c.t(`source_${row.heard_from as typeof SOURCES[number]}`)}`);
+  }
+  if (!Object.keys(row).length) throw new Ask('Ask her what to change: the name, a note, the birthday, or where she heard about the salon.');
   return {
     title: 'do_client_change', lines,
     run: async () => { must(await supabase.from('clients').upsert({ phone: who.phone, ...row, updated_at: new Date().toISOString() })); return { saved: true }; },
@@ -638,7 +657,6 @@ async function fees(a: Row, c: Ctx): Promise<Plan> {
   };
 }
 
-const SOURCES = ['instagram', 'referral', 'walkin', 'website', 'other'];
 async function timing(a: Row, c: Ctx, now: { slot: string | null; days: number[]; trainers: string[]; except?: string }) {
   const [slots, team, active] = await Promise.all([
     supabase.from('time_slots').select('*').eq('active', true).order('start_time').then((r) => must(r) as Row[]),
@@ -687,7 +705,7 @@ async function admission(a: Row, c: Ctx): Promise<Plan> {
   if ((first ?? 0) > agreed) throw new Ask('The first payment is more than the fee.');
   const mode = first ? oneOf(a.mode, PAY_FEES, 'How was the first payment made?') : null;
   const guardianPhone = phoneOf(a.guardian_phone, 'The guardian\'s number');
-  const source = SOURCES.includes(str(a.source)) ? str(a.source) : null;
+  const source = SOURCES.find((s) => s === str(a.source)) ?? null;
   return {
     title: old ? 'do_course_add' : 'do_admission',
     lines: [
@@ -1185,6 +1203,49 @@ async function thisApp(a: Row, c: Ctx): Promise<Plan> {
   return { title: 'language', lines: [to === 'hindi' ? 'हिंदी' : 'English'], run: async () => { c.setLang(to === 'hindi' ? 'hi' : 'en'); return { saved: true }; } };
 }
 
+/** Someone asked about a service or a course; or what became of it. */
+async function enquiry(a: Row, c: Ctx): Promise<Plan> {
+  const what = oneOf(a.do, ['new', 'change', 'booked', 'not_coming', 'open_again'], 'What should be done?');
+  const said = need(str(a.name), 'Ask her who asked.');
+  const phone = phoneOf(a.phone);
+  let old: Row | null = null;
+  if (what !== 'new') {
+    const states: EnquiryStatus[] = what === 'open_again' ? ['booked', 'lost'] : what === 'change' ? ['open', 'booked', 'lost'] : ['open'];
+    const rows = (await Promise.all(states.map(enquiries))).flat();
+    const hits = rows.filter((e) => sameName(said, e.name));
+    old = pick(hits, (e) => `${e.name}, ${e.wants}, asked on ${e.asked_on}`, `No such enquiry from ${said}. Names: ${closestNames(said, rows.map((e) => e.name)).join(', ') || 'none'}.`);
+  }
+  const wants = given(a.wants) ? oneOf(a.wants, WANTS, 'What does she want?') : old?.wants ?? need(null, `Ask her what ${said} wants: ${WANTS.join(', ')}.`);
+  const day = realDay(a.event_day, 'The date of the event');
+  const price = whole(a.price_told, 'The price');
+  const heard = given(a.heard_from) ? oneOf(a.heard_from, SOURCES, 'Where did she hear about the salon?') : null;
+  const lost = what === 'not_coming' ? oneOf(a.why_not, LOST, 'Ask her why she is not coming.') : null;
+  const id = (old?.id as string | undefined) ?? crypto.randomUUID();
+  const row: Row = {
+    ...(what === 'new' && { name: said }), ...(given(a.new_name) && { name: str(a.new_name) }), ...(phone && { phone }),
+    ...((what === 'new' || given(a.wants)) && { wants }), ...(day && { event_day: day }), ...(price !== null && { price_told: price }), ...(heard && { heard_from: heard }),
+    ...(given(a.note) && { note: [old?.note, str(a.note)].filter(Boolean).join('\n').slice(0, 1000) }),
+    ...(what === 'booked' && { status: 'booked', lost_reason: null }), ...(lost && { status: 'lost', lost_reason: lost }), ...(what === 'open_again' && { status: 'open', lost_reason: null }),
+  };
+  if (!Object.keys(row).length) throw new Ask('Ask her what to change.');
+  return {
+    title: what === 'new' ? 'enq_new' : 'enq_change',
+    lines: [
+      [row.name ?? old?.name, phone && formatPhone(phone)].filter(Boolean).join(' · '),
+      [c.t(`enq_wants_${wants as typeof WANTS[number]}`), day && formatDate(day, c.lang)].filter(Boolean).join(' · '),
+      ...(price !== null ? [c.t('enq_told', { amount: formatINR(price) })] : []),
+      ...(heard ? [`${c.t('bill_heard')}: ${c.t(`source_${heard}`)}`] : []),
+      ...(row.note ? [row.note as string] : []),
+      ...(what === 'booked' ? [c.t('enq_booked')] : what === 'open_again' ? [c.t('enq_open')] : lost ? [`${c.t('enq_lost')}: ${c.t(`enq_lost_${lost}`)}`] : []),
+    ],
+    careful: what === 'new' && !phone ? ['There is no phone number, so nobody can call her back. Say she can give it now, but do not wait for it.'] : [],
+    run: async () => {
+      must(what === 'new' ? await supabase.from('enquiries').upsert({ id, ...row }) : await supabase.from('enquiries').update(row).eq('id', id));
+      return { saved: true };
+    },
+  };
+}
+
 /** Something is broken, or she wants something made: it goes to whoever looks after the app. */
 async function askForHelp(a: Row, c: Ctx): Promise<Plan> {
   const text = need(str(a.text), 'Ask her what she needs, or what is not working.').slice(0, 1000);
@@ -1262,7 +1323,7 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
 }
 
 export const SCREENS: Record<string, string> = {
-  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', notebook_check: '/salon/notebook', offers: '/offers', memberships: '/memberships', call_back: '/salon/callback',
+  home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', notebook_check: '/salon/notebook', offers: '/offers', memberships: '/memberships', call_back: '/salon/callback', enquiries: '/enquiries',
   bookings: '/bookings', new_booking: '/bookings/new', clients: '/clients', reports: '/reports', classes: '/classes', students: '/students', new_student: '/students/new', fees: '/fees',
   help: '/help', more: '/more', prices: '/more/catalog', courses: '/more/courses', team: '/more/team', class_times_and_holidays: '/more/slots', studio: '/more/studio', backup: '/more/backup', history: '/more/history', my_account: '/account',
 };
@@ -1282,7 +1343,7 @@ async function openScreen(a: Row, c: Ctx): Promise<Row> {
 export const ACTIONS = {
   booking, bill, udhaar_payment: udhaarPayment, close_day: closeDay, client,
   attendance, fees, admission, student, progress,
-  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, membership, ask_for_help: askForHelp, whatsapp,
+  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, membership, enquiry, ask_for_help: askForHelp, whatsapp,
 } satisfies Record<string, (a: Row, c: Ctx) => Promise<Plan>>;
 
 /** A plan to say back to her, a finished answer, or a question to ask. */

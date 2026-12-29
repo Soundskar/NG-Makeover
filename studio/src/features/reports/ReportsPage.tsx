@@ -11,7 +11,10 @@ import { formatINR, sum } from '../../lib/money';
 import { changePct, periodOf, shiftAnchor, type Period, type PeriodKind } from '../../lib/periods';
 import { must, supabase } from '../../lib/supabase';
 import type { Lang } from '../../lib/types';
+import type { Lost } from '../enquiries/data';
 import { useUdhaarStatus } from '../salon/data';
+import type { DiscountReason } from '../salon/discounts';
+import type { Source } from '../students/data';
 import { BarList, ColumnChart, Delta, StackBar, type Column } from './charts';
 
 export interface Report {
@@ -29,6 +32,21 @@ export interface Report {
   admissions: number;
   attendance: { present: number; absent: number; leave: number };
   udhaar: { given: number; collected: number };
+}
+
+interface Growth {
+  heard_from: { from: Source | null; count: number }[];
+  discounts: { reason: DiscountReason; count: number; amount: number }[];
+  enquiries: { asked: number; booked: number; lost: number; open: number };
+  lost: { reason: Lost | null; count: number }[];
+}
+
+function useGrowth(from: ISODate, to: ISODate) {
+  return useQuery({
+    queryKey: ['report', 'growth', from, to],
+    queryFn: async () => must(await supabase.rpc('growth_report', { p_from: from, p_to: to })) as Growth,
+    placeholderData: keepPreviousData,
+  });
 }
 
 function useReport(from: ISODate, to: ISODate) {
@@ -77,6 +95,7 @@ export default function ReportsPage() {
 
   const cur = useReport(p.from, p.to);
   const prev = useReport(p.prevFrom, p.prevTo);
+  const growth = useGrowth(p.from, p.to);
   const nameOf = useTeamNames();
   const udhaar = useUdhaarStatus();
 
@@ -116,6 +135,7 @@ export default function ReportsPage() {
             const marked = r.attendance.present + r.attendance.absent;
             const attendancePct = marked ? Math.round((r.attendance.present / marked) * 100) : null;
             const owedNow = sum((udhaar.data ?? []).map((u) => u.outstanding));
+            const g = growth.data;
             const columns = trendColumns(p, r, lang);
             const busiest = r.by_hour.length ? r.by_hour.reduce((a, b) => (b.visits > a.visits ? b : a)) : null;
 
@@ -189,7 +209,38 @@ export default function ReportsPage() {
                     <MiniStat label={t('rep_returning')} value={r.clients_returning} />
                   </div>
                   {r.salon.no_phone > 0 && <p className="muted small">{t('rep_no_phone', { n: r.salon.no_phone })}</p>}
+                  {!!g?.heard_from.some((x) => x.from) && (
+                    <>
+                      <span className="stat-label">{t('rep_heard')}</span>
+                      <BarList rows={g.heard_from.map((x) => ({
+                        key: x.from ?? 'none', label: x.from ? t(`source_${x.from}`) : t('rep_not_asked'), value: x.count, valueText: String(x.count),
+                      }))} />
+                    </>
+                  )}
                 </ReportCard>
+
+                {!!g?.enquiries.asked && (
+                  <ReportCard title={t('enq_title')} link={{ to: '/enquiries', label: t('rep_more') }}>
+                    <div className="stat-grid">
+                      <MiniStat label={t('rep_asked')} value={g.enquiries.asked} />
+                      <MiniStat label={t('enq_booked')} value={g.enquiries.booked} />
+                    </div>
+                    {g.lost.length > 0 && (
+                      <>
+                        <span className="stat-label">{t('rep_lost')}</span>
+                        <BarList rows={g.lost.map((x) => ({ key: x.reason ?? 'none', label: t(`enq_lost_${x.reason ?? 'other'}`), value: x.count, valueText: String(x.count) }))} />
+                      </>
+                    )}
+                  </ReportCard>
+                )}
+
+                {!!g?.discounts.length && (
+                  <ReportCard title={t('rep_discount_why')}>
+                    <BarList rows={g.discounts.map((x) => ({
+                      key: x.reason, label: t(`discount_reason_${x.reason}`), value: x.amount, valueText: formatINR(x.amount), sub: `× ${x.count}`,
+                    }))} />
+                  </ReportCard>
+                )}
 
                 {p.kind !== 'day' && busiest && (
                   <ReportCard title={t('rep_busy_hours')}>
@@ -247,6 +298,7 @@ export default function ReportsPage() {
             );
           }}
         </Loaded>
+        {growth.error != null && <ErrorBox error={growth.error} retry={() => growth.refetch()} />}
         {prev.error != null && <ErrorBox error={prev.error} retry={() => prev.refetch()} />}
       </Page>
     </>

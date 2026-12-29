@@ -45,6 +45,7 @@ const BackupPage = lazy(() => import('./features/settings/BackupPage'));
 const NotebookPage = lazy(() => import('./features/salon/NotebookPage'));
 const VoicePage = lazy(() => import('./features/voice/VoicePage'));
 const HelpPage = lazy(() => import('./features/help/HelpPage'));
+const EnquiriesPage = lazy(() => import('./features/enquiries/EnquiriesPage'));
 const HistoryPage = lazy(() => import('./features/settings/HistoryPage'));
 
 /** The first time the app is opened each day, the server keeps a copy of everything. */
@@ -113,6 +114,7 @@ export function App() {
         {staff && <Route path="offers" element={<OffersPage />} />}
         {owner && <Route path="bookings" element={<BookingsPage />} />}
         {owner && <Route path="bookings/new" element={<BookingFormPage />} />}
+        {owner && <Route path="enquiries" element={<EnquiriesPage />} />}
         {owner && <Route path="clients" element={<ClientsPage />} />}
         {owner && <Route path="clients/:phone" element={<ClientPage />} />}
         {owner && <Route path="more/studio" element={<StudioPage />} />}

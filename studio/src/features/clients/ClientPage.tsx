@@ -12,6 +12,7 @@ import type { Client } from '../../lib/types';
 import { formatPhone, normalizePhone, telLink, waLink } from '../../lib/whatsapp';
 import { doneBy, useUdhaarStatus } from '../salon/data';
 import { useClientMembership } from '../memberships/data';
+import { SourceChips } from '../students/SourceChips';
 import { useSettings } from '../students/data';
 import { birthdayMessage, useClientProfile } from './data';
 import { ReviewSheet } from './ReviewSheet';
@@ -69,6 +70,7 @@ export default function ClientPage() {
                   {live.length > 0 && (
                     <span className="muted small">{t('client_since', { date: formatDate(live[live.length - 1]!.visit_date, lang, false) })}</span>
                   )}
+                  {client?.heard_from && <span className="muted small">{t('bill_heard')} {t(`source_${client.heard_from}`)}</span>}
                   <div className="row" style={{ gap: 8, borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 4 }}>
                     <span className="grow muted num">{formatPhone(phone)}</span>
                     {call && <a className="icon-btn icon-btn-fill" href={call} aria-label={t('call')}><Phone /></a>}
@@ -180,10 +182,13 @@ export function EditClientSheet({ phone: fixed, known = [], client, fallbackName
   const [notes, setNotes] = useState(client?.notes ?? '');
   const [day, setDay] = useState(client?.birth_day ? String(client.birth_day) : '');
   const [month, setMonth] = useState(client?.birth_month ? String(client.birth_month) : '');
+  const [heard, setHeard] = useState(client?.heard_from ?? null);
+  const [before, setBefore] = useState(client?.came_before ?? null);
   const bdayOk = (day === '') === (month === '');
   const m = useMutation({
     mutationFn: async () => must(await supabase.from('clients').upsert({
       phone, name: name.trim() || null, notes: notes.trim() || null,
+      heard_from: heard, came_before: before,
       birth_day: day ? Number(day) : null, birth_month: month ? Number(month) : null, updated_at: new Date().toISOString(),
     })),
     onSuccess: () => {
@@ -213,6 +218,14 @@ export function EditClientSheet({ phone: fixed, known = [], client, fallbackName
             {MONTHS.map((mo) => <option key={mo} value={mo}>{monthName(mo)}</option>)}
           </select>
         </div>
+        <span className="field-label">{t('client_first_here')} ({t('optional')})</span>
+        <div className="chips">
+          {([false, true] as const).map((v) => (
+            <button key={String(v)} type="button" className="chip" aria-pressed={before === v} onClick={() => setBefore(before === v ? null : v)}>{t(v ? 'bill_before' : 'bill_first')}</button>
+          ))}
+        </div>
+        <span className="field-label">{t('bill_heard')} ({t('optional')})</span>
+        <SourceChips value={heard} onChange={setHeard} />
         {!bdayOk && <div className="field"><p className="error">{t('client_birthday_both')}</p></div>}
         {m.error && <ErrorBox error={m.error} />}
         <button className="btn btn-primary btn-lg btn-block" disabled={!bdayOk || !phone || taken || (!fixed && !name.trim()) || m.isPending} aria-busy={m.isPending} onClick={() => m.mutate()}>

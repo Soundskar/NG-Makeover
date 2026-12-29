@@ -116,5 +116,5 @@ export function useActiveEnrollments() {
   });
 }
 
-export const SOURCES = ['instagram', 'referral', 'walkin', 'website', 'other'] as const;
+export const SOURCES = ['instagram', 'google', 'referral', 'walkin', 'website', 'other'] as const;
 export type Source = typeof SOURCES[number];

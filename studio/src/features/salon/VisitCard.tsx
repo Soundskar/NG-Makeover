@@ -57,7 +57,7 @@ export function VisitCard({ v, showCreator, canCancel }: {
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {v.discount > 0 && (
             <span className="badge badge-success">
-              {t('entry_discount_badge', { amount: formatINR(v.discount) })}{v.discount_note ? ` · ${v.discount_note}` : ''}
+              {t('entry_discount_badge', { amount: formatINR(v.discount) })}{v.discount_reason && v.discount_reason !== 'other' ? ` · ${t(`discount_reason_${v.discount_reason}`)}` : v.discount_note ? ` · ${v.discount_note}` : ''}
             </span>
           )}
           {v.paid_udhaar > 0 && <span className="badge badge-warning">{t('entry_udhaar_badge', { amount: formatINR(v.paid_udhaar) })}</span>}

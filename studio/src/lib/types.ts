@@ -1,3 +1,5 @@
+import type { DiscountReason } from '../features/salon/discounts';
+import type { Source } from '../features/students/data';
 // Row shapes as they come back from Supabase. Dates are 'YYYY-MM-DD',
 // timestamps are ISO strings, money is whole rupees.
 
@@ -190,6 +192,8 @@ export interface Visit {
   /** Bill discount (total = sum of line prices - discount). */
   discount: number;
   discount_note: string | null;
+  /** The same reason as a code; 'other' = in her own words. Null = no discount. */
+  discount_reason: DiscountReason | null;
   paid_cash: number;
   paid_upi: number;
   paid_card: number;
@@ -304,6 +308,9 @@ export interface Client {
   birth_month: number | null;
   notes: string | null;
   review_asked_on: string | null;
+  /** True = already a client before the app. Null = nobody asked. */
+  came_before: boolean | null;
+  heard_from: Source | null;
 }
 
 /** What staff see about a client at the counter (no money). */

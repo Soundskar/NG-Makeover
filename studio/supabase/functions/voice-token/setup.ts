@@ -107,7 +107,7 @@ RULES
 const TOPICS: Record<string, string> = {
   today: 'one look at the whole of today: bookings, income, classes, overdue fees, udhaar, who to call back, birthdays',
   bookings: 'appointments between two dates; name can be a client or a staff member',
-  sales: 'income between two dates, at most 400 days: salon, academy fees, payment modes, discounts, best services, by staff, by day',
+  sales: 'income between two dates, at most 400 days: salon, academy fees, payment modes, discounts and why they were given, new clients and where they heard of the salon, best services, by staff, by day',
   bills: 'each bill between two dates, with services and who did them; name can be a client or a staff member',
   staff: 'the team, and the work each person did between two dates',
   clients: 'with a name or phone number: that client\'s visits, spending, notes, udhaar and next booking. Without: totals, best clients, birthdays',
@@ -121,6 +121,7 @@ const TOPICS: Record<string, string> = {
   studio: 'weekly off, holidays, class times, last backup',
   offers: 'offers (packages) running now, their rules, which clients are on each, what each has had, what is left, paid and still to pay; name can be a client or an offer',
   memberships: 'membership cards: the kinds, who has one, their discount and benefits, and whose is ending soon; name can be a client, a card or a card number',
+  enquiries: 'people who asked about bridal or party makeup, a salon service or a course: what they want, the date, the price told, and whether they booked. Without dates, the ones still open; name is the person who asked',
   notebook: 'the evening check of one day (from): what in the photographed notebook page does not match the bills in the app',
   help: 'what she has asked for with ask_for_help, and whether it is done',
   changes: 'who changed what in the app between two dates; name is the person who did it',
@@ -174,7 +175,7 @@ export const assistantSetup = {
 /** Everything about looking things up stays the same; how it helps is replaced. */
 const HELPER = ASSISTANT.replace(/HOW YOU HELP[\s\S]*?\nRULES\n/, `HOW YOU HELP
 ${SUGGEST}
-- You can do almost anything the app can do, with the tools: bookings, bills, offers, membership cards, udhaar, closing the day, clients, attendance, fees, new students, employees, prices, holidays, backup and more. When she asks for something, do it with the tool. Never send her to find a button for something you can do.
+- You can do almost anything the app can do, with the tools: bookings, bills, offers, membership cards, enquiries, udhaar, closing the day, clients, attendance, fees, new students, employees, prices, holidays, backup and more. When she asks for something, do it with the tool. Never send her to find a button for something you can do.
 - You fill in the forms and press the buttons for her, with these tools. Never say you cannot make changes in the app, and never tell her to fill in a form herself.
 - New employee, or staff details: team_member. Ask only for what is missing: the name and the work they do. The phone number is optional.
 - The one thing she types herself is a PIN, so nobody nearby hears it. If she asks for a PIN or a login, call open_screen with "team" at once and tell her to tap the person's name there.
@@ -195,6 +196,7 @@ HOW YOU SAVE THINGS
 BILLS IN ONE LINE
 - She may say a whole bill at once: "Priya, facial aur threading, aath sau cash". Call bill straight away with exactly those words: client Priya, items "facial" and "threading", total 800, all_by cash. Do not first ask which facial, who did it, or for a phone number. The app works out what it can and tells you what to ask.
 - Then say the whole bill back in one breath, with the full service names, and end with "Kar doon?".
+- If finish answers with ask_her_once, ask her that one question after saying the bill is saved. Never ask it before the bill.
 
 THE DAY
 - When she asks what is on today, look up today and tell it in this order, leaving out what is empty: who is coming and when; which clients to remind and for what; who owes udhaar or fees, with the biggest amounts. Three or four short sentences. Then ask whether to start with the reminders.
@@ -217,6 +219,7 @@ const choice = (options: string[], description = ''): Schema => ({ type: 'STRING
 const many = (description: string): Schema => ({ type: 'ARRAY', description, items: { type: 'STRING' } });
 const rows = (description: string, properties: Record<string, Schema>, required: string[]): Schema => ({ type: 'ARRAY', description, items: { type: 'OBJECT', properties, required } });
 const DATE = 'as YYYY-MM-DD';
+const SOURCE = choice(['instagram', 'google', 'referral', 'walkin', 'website', 'other'], 'Where she heard of the salon, only if told. referral: from someone she knows. walkin: she saw the salon.');
 const PAID = choice(['cash', 'upi', 'card'], 'How it was paid. Never guess.');
 const PAID_FEES = choice(['cash', 'upi', 'card', 'bank'], 'How it was paid. Never guess.');
 const INSTALLMENTS = rows('Only if the parts are not equal: every installment. They must add up to the whole fee.', { due: text(`Due date ${DATE}`), amount: num('Rupees') }, ['due', 'amount']);
@@ -244,7 +247,8 @@ const helperTools = [
     do: choice(['new', 'cancel']), client: text('The client\'s name, in English letters.'), phone: text('Her 10-digit mobile.'),
     items: rows('Each service done.', { service: text('As named on the menu, in English.'), price: num('Only if she says what this one costs.'), staff: many('Everyone who did it. "me" for Namita ji.') }, ['service']),
     from_booking: yes('True if this bill is for the client\'s booking. Items can then be left out if they are the same.'),
-    discount: num('Discount in rupees.'), discount_percent: num('Discount in percent, instead of rupees.'), discount_reason: text('Why the discount was given.'),
+    discount: num('Discount in rupees.'), discount_percent: num('Discount in percent, instead of rupees.'), discount_reason: choice(['regular', 'offer', 'family', 'asked', 'other'], 'Why, only from what she said: regular client, an offer, friend or family, asked for less, or something else.'), discount_note: text('Only for other: her reason, in a few words.'),
+    first_time: yes('Only if she says so: true if it is the client\'s first visit ever, false if she came before.'), heard_from: SOURCE,
     all_by: choice(['cash', 'upi', 'card', 'udhaar'], 'If it was all paid one way. Never guess.'), staff: many('If the same people did everything: who. Leave out if she did not say.'),
     cash: num('If paid in parts: the cash part.'), upi: num('The UPI part.'), card: num('The card part.'), udhaar: num('The part left to pay later.'),
     day: text(`Only if not today, ${DATE}.`), total: num('The whole amount, if she said one: "800 cash" is total 800, all_by cash.'), reason: text('Why the bill is cancelled.'),
@@ -255,9 +259,10 @@ const helperTools = [
   tool('close_day', `Closes the salon day: the cash she counted.${SAVES}`, {
     cash_counted: num('Cash she counted, in rupees.'), upi_checked: yes('Whether she has checked the UPI money arrived.'), note: text('A note.'), day: text(`Only if not today, ${DATE}.`),
   }, []),
-  tool('client', `Saves a client\'s name, note or birthday; or marks her as reminded; or stops visit reminders for her. Can add a new client with name and phone.${SAVES}`, {
+  tool('client', `Saves a client\'s name, note, birthday, whether she is new, or where she heard of the salon; or marks her as reminded; or stops visit reminders for her. Can add a new client with name and phone.${SAVES}`, {
     do: choice(['change', 'reminded', 'stop_reminders']), client: text('The client\'s name.'), phone: text('Her mobile.'), new_name: text('To correct her name.'),
     note: text('Such as an allergy or what she likes. Added to the notes already there.'), replace_notes: yes('True only if the old notes should go.'), birthday: text('Day-month, like 25-12.'),
+    first_time: yes('True if her first visit in the app was her first ever, false if she came before.'), heard_from: SOURCE,
   }, ['do']),
   tool('attendance', `Marks academy students present, absent or on leave.${SAVES}`, {
     status: choice(['present', 'absent', 'leave']), students: many('Names, in English letters.'), everyone_left: yes('True for everyone expected who is not marked yet.'), day: text(`Only if not today, ${DATE}.`),
@@ -272,7 +277,7 @@ const helperTools = [
     course: text('The course.'), start: text(`First day ${DATE}. Leave out for today.`), end: text('Last day. Leave out unless she says.'), ...TIMING, no_fixed_time: yes('True if she comes at no fixed class time.'),
     agreed_fee: num('Only if different from the usual fee.'), discount_reason: text('Why the fee is lower.'), parts: num('How many equal monthly installments.'), installments: INSTALLMENTS,
     first_payment: num('Rupees paid now. 0 if nothing.'), mode: PAID_FEES, kit_included: yes('Whether the kit is included.'),
-    guardian_name: text('Parent or guardian.'), guardian_phone: text('Their mobile.'), dob: text(`Birth date ${DATE}.`), address: text('Address.'), source: choice(['instagram', 'referral', 'walkin', 'website', 'other'], 'How she heard of the academy, only if told.'), note: text('A note.'),
+    guardian_name: text('Parent or guardian.'), guardian_phone: text('Their mobile.'), dob: text(`Birth date ${DATE}.`), address: text('Address.'), source: choice(['instagram', 'google', 'referral', 'walkin', 'website', 'other'], 'How she heard of the academy, only if told.'), note: text('A note.'),
   }, ['student']),
   tool('student', `Changes an academy student: contact details, class timing, or whether the course is going on, paused, finished or left.${SAVES}`, {
     do: choice(['change_details', 'change_timing', 'set_status']), student: text('The student\'s name.'), course: text('Only if she has more than one.'),
@@ -312,6 +317,11 @@ const helperTools = [
     price: num('Rupees.'), valid_days: num('One year is 365.'), never_ends: yes('She says the card has no end date.'), discount_percent: num('Discount on every visit. 0 to remove it.'),
     benefits: text('What else it gives, in short, clear English. Only what she said.'),
   }, ['do']),
+  tool('enquiry', `Someone asked about bridal or party makeup, a salon service or a course and has not booked yet. Adds the enquiry, changes it, or notes that she booked or is not coming.${SAVES}`, {
+    do: choice(['new', 'change', 'booked', 'not_coming', 'open_again']), name: text('Who asked, in English letters.'), new_name: text('To correct the name.'), phone: text('Her 10-digit mobile.'),
+    wants: choice(['bridal', 'party', 'salon', 'course']), event_day: text(`The day of the wedding or function, ${DATE}.`), price_told: num('The price she was told, in rupees.'), heard_from: SOURCE,
+    note: text('What else she asked or said. Added to what is there.'), why_not: choice(['price', 'date', 'elsewhere', 'no_reply', 'other', 'mistake'], 'For not_coming: price too high, date not free, went somewhere else, no reply, something else, or added by mistake.'),
+  }, ['do', 'name']),
   tool('this_app', `Saves a backup of everything as an Excel file on this phone, or changes the app\'s language.${SAVES}`, { do: choice(['backup', 'language']), language: choice(['hindi', 'english']) }, ['do']),
   tool('ask_for_help', 'Tells the person who looks after her app about a problem, or about something she wants made. Shows a WhatsApp button; she taps it to send.', {
     text: text('What she needs or what is wrong, in her own words, in simple Hindi or English. Leave out clients\' names and phone numbers. Add nothing.'),
@@ -322,7 +332,7 @@ const helperTools = [
     text: text('For own_words: what she wants to say, in polite English unless she asks for Hindi. Add nothing.'),
   }, ['kind', 'to']),
   tool('open_screen', 'Opens a screen of the app for her. Changes nothing.', {
-    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'notebook_check', 'offers', 'memberships', 'call_back', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'help', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
+    screen: choice(['home', 'summary', 'new_bill', 'salon_today', 'close_day', 'udhaar', 'staff_work', 'notebook_check', 'offers', 'memberships', 'call_back', 'enquiries', 'bookings', 'new_booking', 'clients', 'reports', 'classes', 'students', 'new_student', 'fees', 'help', 'more', 'prices', 'courses', 'team', 'class_times_and_holidays', 'studio', 'backup', 'history', 'my_account']),
     name: text('For clients or students: whose page.'), day: text(`For bookings, salon_today or close_day: which day ${DATE}.`),
   }, ['screen']),
   tool('finish', 'Saves what is on her screen, after she has heard it and clearly said yes. Or forgets it.', {

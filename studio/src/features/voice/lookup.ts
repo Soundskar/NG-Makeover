@@ -1,3 +1,4 @@
+import { enquiries as enquiryRows } from '../enquiries/data';
 import { helpRequests } from '../help/data';
 import { notebookDay } from '../salon/notebook';
 import { isCurrent as cardCurrent, membershipsBoard } from '../memberships/data';
@@ -72,13 +73,14 @@ async function bookings({ from, to, name }: Asked) {
 
 /** The same figures as the Reports screen. */
 async function sales({ from, to }: Asked) {
-  const [team, r] = await Promise.all([people(), rpc('studio_report', { p_from: from, p_to: to }) as Promise<Row>]);
+  const [team, r, g] = await Promise.all([people(), rpc('studio_report', { p_from: from, p_to: to }) as Promise<Row>, rpc('growth_report', { p_from: from, p_to: to }) as Promise<Row>]);
   const who = namer(team);
   const byDay = (r.by_day ?? []) as Row[];
   return {
     from, to, total_income: r.salon.billed + r.fees.collected,
     salon: r.salon, academy_fees: r.fees, services_done: r.services,
     clients_new: r.clients_new, clients_returning: r.clients_returning,
+    new_clients_heard_from: (g.heard_from as Row[]).map((x) => ({ from: x.from ?? 'not asked', clients: x.count })), discounts_by_reason: g.discounts,
     top_services: r.top_services,
     by_staff_work_done_alone: (r.by_staff as Row[]).map((s) => ({ staff: who(s.staff_id), services: s.count, amount: s.amount })),
     done_together: r.shared, udhaar: r.udhaar, booking_advances: r.advances, bookings: r.bookings,
@@ -159,6 +161,7 @@ async function clients({ name, today }: Asked) {
         name: c.name, phone: c.phone, visits: c.visit_count, spent: c.spent, first_visit: c.first_visit, last_visit: c.last_visit,
         udhaar_left: total(owed, 'outstanding'), notes: card?.notes, birthday: c.birth_day ? `${c.birth_day}/${c.birth_month}` : null,
         next_booking: card?.next_booking && { day: card.next_booking.day, time: hhmm(card.next_booking.time), services: card.next_booking.services },
+        heard_about_us_from: card?.heard_from, came_before_the_app: card?.came_before,
         latest_bills: visits.map((v) => bill(v, team)),
       });
     })),
@@ -419,6 +422,21 @@ async function notebook({ from }: Asked) {
   };
 }
 
+/** People who asked. Open ones always; with dates, everyone who asked between them. */
+async function enquiries({ from, to, name, dated }: Asked) {
+  const [open, booked, lost] = await Promise.all([enquiryRows('open'), enquiryRows('booked'), enquiryRows('lost')]);
+  const every = [...open, ...booked, ...lost.filter((e) => e.lost_reason !== 'mistake')];
+  const hits = every.filter((e) => (name ? sameName(name, e.name) : dated || e.status === 'open') && (!dated || (e.asked_on >= from && e.asked_on <= to)));
+  return {
+    still_open: open.length,
+    ...listed(hits.map((e) => ({
+      name: e.name, phone: e.phone, wants: e.wants, event_day: e.event_day, price_told: e.price_told, heard_about_us_from: e.heard_from, note: e.note,
+      asked_on: e.asked_on, state: { open: 'open', booked: 'booked', lost: 'not coming' }[e.status], why_not: e.lost_reason,
+    })), 'enquiries'),
+    ...(name && !hits.length && { similar_names: closestNames(name, every.map((e) => e.name)) }),
+  };
+}
+
 /** What she has asked the person who looks after the app for. */
 async function help() {
   const all = await helpRequests();
@@ -427,7 +445,7 @@ async function help() {
 
 export const LOOKUPS = {
   today, bookings, sales, bills, staff, clients, call_back: callBack, udhaar, day_closing: dayClosing,
-  students, fees, classes, prices, studio, changes, offers, memberships, notebook, help,
+  students, fees, classes, prices, studio, changes, offers, memberships, enquiries, notebook, help,
 } satisfies Record<string, (a: Asked) => Promise<Row>>;
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);

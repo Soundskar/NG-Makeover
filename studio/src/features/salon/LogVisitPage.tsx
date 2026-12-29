@@ -19,7 +19,9 @@ import { advancePaid, useBooking } from '../bookings/data';
 import { useClientCard } from '../clients/data';
 import { useClientMembership } from '../memberships/data';
 import { ReviewSheet, shouldAskReview } from '../clients/ReviewSheet';
-import { useSettings } from '../students/data';
+import { SourceChips } from '../students/SourceChips';
+import { useSettings, type Source } from '../students/data';
+import { DISCOUNT_NOTES, DISCOUNT_REASONS, type DiscountReason } from './discounts';
 import { needsPrice, priceLabel, useFrequentServices, useServiceCatalog, useUdhaarForPhone } from './data';
 import { CollectSheet } from './UdhaarSheets';
 
@@ -34,6 +36,8 @@ interface Line {
 type PayKind = keyof PayParts;
 type DiscountKind = 'amount' | 'percent';
 type Split = Record<PayKind, number | null>;
+/** What she said about herself, kept with the number it is about. */
+interface Answers { phone: string; before: boolean | null; heard: Source | null }
 const NO_SPLIT: Split = { cash: null, upi: null, card: null, udhaar: null };
 
 // Each part of the menu keeps one colour, on the picker and on the bill.
@@ -56,6 +60,8 @@ interface Draft {
   discountKind: DiscountKind;
   discountValue: number | null;
   discountNote: string;
+  discountWhy: DiscountReason | null;
+  answers: Answers | null;
 }
 
 // A client walks up mid-entry, or the phone closes the app: the half-done
@@ -132,6 +138,8 @@ export default function LogVisitPage() {
   const [discountKind, setDiscountKind] = useState<DiscountKind>(draft?.discountKind ?? 'amount');
   const [discountValue, setDiscountValue] = useState<number | null>(draft?.discountValue ?? null);
   const [discountNote, setDiscountNote] = useState(draft?.discountNote ?? '');
+  const [discountWhy, setDiscountWhy] = useState<DiscountReason | null>(draft?.discountWhy ?? null);
+  const [answers, setAnswers] = useState<Answers | null>(draft?.answers ?? null);
   const [collectOpen, setCollectOpen] = useState(false);
   const [bump, setBump] = useState(0);
 
@@ -139,13 +147,13 @@ export default function LogVisitPage() {
     if (bookingId) return; // a booking is its own draft
     try {
       if (lines.length) {
-        const d: Draft = { requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote };
+        const d: Draft = { requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote, discountWhy, answers };
         localStorage.setItem(storeKey, JSON.stringify(d));
       } else localStorage.removeItem(storeKey);
     } catch {
       // No storage: the entry just isn't kept between visits.
     }
-  }, [bookingId, storeKey, requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote]);
+  }, [bookingId, storeKey, requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote, discountWhy, answers]);
 
   const doers = useMemo(
     () => (team.data ?? []).filter((p) => p.active && (p.is_staff || p.is_owner)),
@@ -215,6 +223,11 @@ export default function LogVisitPage() {
   // Notes about her (allergies, preferences) and when she last asked for a review.
   const card = useClientCard(phone);
   const member = useClientMembership(phone).data;
+  // Asked once, on her first bill here. An answer about another number doesn't count.
+  const askFirst = !!tenDigits && card.data?.visits === 0 && card.data.came_before == null;
+  const said: Answers = answers && answers.phone === tenDigits ? answers : { phone: tenDigits ?? '', before: null, heard: null };
+  const heard = said.heard ?? card.data?.heard_from ?? null;
+  const why = discountWhy === 'other' ? discountNote.trim() : discountWhy ? DISCOUNT_NOTES[discountWhy] : '';
 
   // Does this client already owe udhaar from an earlier visit?
   const owedRows = useUdhaarForPhone(phone).data ?? [];
@@ -261,6 +274,8 @@ export default function LogVisitPage() {
     setDiscountKind('amount');
     setDiscountValue(null);
     setDiscountNote('');
+    setDiscountWhy(null);
+    setAnswers(null);
     setStep('pick');
   }
 
@@ -277,7 +292,9 @@ export default function LogVisitPage() {
         paid_advance: advanceUsed,
         appointment_id: bookingId,
         discount,
-        discount_note: discount > 0 ? discountNote.trim() || null : null,
+        discount_note: discount > 0 ? why || null : null,
+        came_before: askFirst ? said.before : null,
+        heard_from: askFirst && said.before === false ? heard : null,
         visit_date: date,
         client_name: client.trim() || null,
         client_phone: tenDigits ?? (phone.trim() || null),
@@ -323,7 +340,7 @@ export default function LogVisitPage() {
   const needsClient = parts.udhaar > 0 && (!client.trim() || !tenDigits);
   const limit = me.is_owner ? null : settings.data?.settings.staff_discount_limit ?? null;
   const blocker = limit != null && discount * 100 > subtotal * limit ? t('discount_over_limit', { n: limit })
-    : discount > 0 && !discountNote.trim() ? t('discount_reason_needed')
+    : discount > 0 && !why ? t(discountWhy === 'other' ? 'discount_reason_needed' : 'discount_reason_choose')
       : !payChosen ? t('log_choose_pay')
         : partsSum !== toCollect ? t('log_split_left', { amount: formatINR(toCollect - partsSum) })
           : needsClient ? t('udhaar_needs_client')
@@ -336,7 +353,7 @@ export default function LogVisitPage() {
     if (canSave) { save.mutate(); return; }
     haptic();
     const at = limit != null && discount * 100 > subtotal * limit ? 'discount'
-      : discount > 0 && !discountNote.trim() ? 'discount' : !payChosen || partsSum !== toCollect ? 'pay' : needsClient || badPhone ? 'client' : 'back';
+      : discount > 0 && !why ? 'discount' : !payChosen || partsSum !== toCollect ? 'pay' : needsClient || badPhone ? 'client' : 'back';
     const el = document.getElementById(`bill-${at}`);
     el?.scrollIntoView({ block: 'center' });
     el?.classList.remove('shake');
@@ -447,6 +464,57 @@ export default function LogVisitPage() {
       <Page>
         {dateBanner}
         {bookingQ.data && <BookingBanner name={bookingQ.data.booking.client_name} services={bookingQ.data.booking.services_text} quoted={bookingQ.data.booking.quoted} />}
+        {/* ----- client ----- */}
+        <section className="stack" id="bill-client">
+          <h2 className="section-title">
+            {t('log_client')}{' '}
+            <span style={{ textTransform: 'none', fontWeight: 500 }}>({parts.udhaar > 0 ? t('needed_for_udhaar') : t('optional')})</span>
+          </h2>
+          <div className="card stack">
+            <Field label={t('phone')} htmlFor="cp" error={badPhone && phone.replace(/\D/g, '').length >= 10 ? t('phone_invalid') : null}>
+              <PhoneInput id="cp" value={phone} onChange={setPhone} />
+            </Field>
+            <Field label={t('name')} htmlFor="cn">
+              <input id="cn" className="input" value={client} onChange={(e) => setClient(e.target.value)} autoComplete="off"
+                aria-invalid={needsClient && !client.trim() ? true : undefined} />
+            </Field>
+            {!!card.data?.visits && card.data.last_visit && (
+              <p className="muted small">{t('bill_known', { n: card.data.visits, date: formatDate(card.data.last_visit, lang, false) })}</p>
+            )}
+            {askFirst && (
+              <div className="stack" style={{ gap: 8, animation: 'row-in 0.25s' }}>
+                <Choices<'first' | 'before'> label={t('bill_first')} value={said.before == null ? null : said.before ? 'before' : 'first'}
+                  onChange={(v) => setAnswers({ ...said, before: v === 'before' })}
+                  options={[{ value: 'first', label: t('bill_first') }, { value: 'before', label: t('bill_before') }]} />
+                {said.before === false && (
+                  <>
+                    <span className="field-label">{t('bill_heard')}</span>
+                    <SourceChips value={heard} onChange={(x) => setAnswers({ ...said, heard: x })} />
+                  </>
+                )}
+              </div>
+            )}
+            {member && (
+              <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><CreditCard />
+                <span>{[member.card_type, member.card_no, member.discount_percent != null ? t('card_off', { n: member.discount_percent }) : null, member.benefits].filter(Boolean).join(' · ')}</span></div>
+            )}
+            {card.data?.notes && (
+              <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><StickyNote /><span>{card.data.notes}</span></div>
+            )}
+            {owed > 0 && (
+              <div className="notice notice-warning" style={{ alignItems: 'center', animation: 'row-in 0.25s' }}>
+                <AlertCircle />
+                <span className="grow">
+                  {t('udhaar_owed', { amount: formatINR(owed) })}
+                  <span className="small" style={{ display: 'block' }}>{t('since', { date: formatDate(owedRows[0]!.visit_date, lang, false) })}</span>
+                  {!me.is_owner && <span className="small" style={{ display: 'block' }}>{t('udhaar_owner_collects')}</span>}
+                </span>
+                {me.is_owner && <button className="btn btn-sm btn-secondary" onClick={() => setCollectOpen(true)}>{t('udhaar_collect')}</button>}
+              </div>
+            )}
+          </div>
+        </section>
+
         <section className="stack">
           <h2 className="section-title">{t('log_services')}</h2>
           {lines.length > 1 && (
@@ -561,41 +629,6 @@ export default function LogVisitPage() {
           )}
         </section>
 
-        {/* ----- client ----- */}
-        <section className="stack" id="bill-client">
-          <h2 className="section-title">
-            {t('log_client')}{' '}
-            <span style={{ textTransform: 'none', fontWeight: 500 }}>({parts.udhaar > 0 ? t('needed_for_udhaar') : t('optional')})</span>
-          </h2>
-          <div className="card stack">
-            <Field label={t('phone')} htmlFor="cp" error={badPhone && phone.replace(/\D/g, '').length >= 10 ? t('phone_invalid') : null}>
-              <PhoneInput id="cp" value={phone} onChange={setPhone} />
-            </Field>
-            <Field label={t('name')} htmlFor="cn">
-              <input id="cn" className="input" value={client} onChange={(e) => setClient(e.target.value)} autoComplete="off"
-                aria-invalid={needsClient && !client.trim() ? true : undefined} />
-            </Field>
-            {member && (
-              <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><CreditCard />
-                <span>{[member.card_type, member.card_no, member.discount_percent != null ? t('card_off', { n: member.discount_percent }) : null, member.benefits].filter(Boolean).join(' · ')}</span></div>
-            )}
-            {card.data?.notes && (
-              <div className="notice notice-info" style={{ animation: 'row-in 0.25s' }}><StickyNote /><span>{card.data.notes}</span></div>
-            )}
-            {owed > 0 && (
-              <div className="notice notice-warning" style={{ alignItems: 'center', animation: 'row-in 0.25s' }}>
-                <AlertCircle />
-                <span className="grow">
-                  {t('udhaar_owed', { amount: formatINR(owed) })}
-                  <span className="small" style={{ display: 'block' }}>{t('since', { date: formatDate(owedRows[0]!.visit_date, lang, false) })}</span>
-                  {!me.is_owner && <span className="small" style={{ display: 'block' }}>{t('udhaar_owner_collects')}</span>}
-                </span>
-                {me.is_owner && <button className="btn btn-sm btn-secondary" onClick={() => setCollectOpen(true)}>{t('udhaar_collect')}</button>}
-              </div>
-            )}
-          </div>
-        </section>
-
         {/* ----- discount ----- */}
         {!discountOn ? (
           <button className="btn btn-soft btn-block" onClick={() => { setDiscountOn(true); haptic(); }}>
@@ -606,7 +639,7 @@ export default function LogVisitPage() {
             <div className="row-between">
               <span className="field-label row" style={{ gap: 8 }}><Tag size={20} /> {t('discount')}</span>
               <button className="btn btn-link" style={{ minHeight: 36 }}
-                onClick={() => { setDiscountOn(false); setDiscountValue(null); setDiscountNote(''); }}>
+                onClick={() => { setDiscountOn(false); setDiscountValue(null); setDiscountNote(''); setDiscountWhy(null); }}>
                 {t('discount_remove')}
               </button>
             </div>
@@ -643,16 +676,17 @@ export default function LogVisitPage() {
                 </button>
               ))}
             </div>
-            <div className="chips">
-              {(['discount_reason_regular', 'discount_reason_offer', 'discount_reason_family'] as const).map((k) => (
-                <button key={k} type="button" className="chip" aria-pressed={discountNote === t(k)}
-                  onClick={() => { haptic(); setDiscountNote(t(k)); }}>{t(k)}</button>
+            <span className="field-label">{t('discount_note')}</span>
+            <div className="chips" style={{ flexWrap: 'wrap' }}>
+              {DISCOUNT_REASONS.map((k) => (
+                <button key={k} type="button" className="chip" aria-pressed={discountWhy === k}
+                  onClick={() => { haptic(); setDiscountWhy(k); }}>{t(`discount_reason_${k}`)}</button>
               ))}
             </div>
-            <Field label={t('discount_note')} htmlFor="dn">
-              <input id="dn" className="input" value={discountNote} onChange={(e) => setDiscountNote(e.target.value)}
-                placeholder={t('discount_note_example')} />
-            </Field>
+            {discountWhy === 'other' && (
+              <input className="input" aria-label={t('discount_note')} value={discountNote} onChange={(e) => setDiscountNote(e.target.value)}
+                placeholder={t('discount_other_example')} autoFocus />
+            )}
           </section>
         )}
 

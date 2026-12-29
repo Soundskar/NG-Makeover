@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban, BellRing, CalendarPlus, CalendarX2, Check, ChevronLeft, ChevronRight, IndianRupee, MoreHorizontal, Pencil, ReceiptIndianRupee, UserX,
+  Ban, BellRing, CalendarPlus, CalendarX2, Check, ChevronLeft, ChevronRight, IndianRupee, MessagesSquare, MoreHorizontal, Pencil, ReceiptIndianRupee, UserX,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { waLink } from '../../lib/whatsapp';
 import { payModeOptions } from '../students/AdmissionPage';
 import { useSettings } from '../students/data';
 import { bookingMessage } from '../clients/data';
+import { useEnquiries } from '../enquiries/data';
 import { advancePaid, useBookings } from './data';
 
 const STRIP = 14;
@@ -35,6 +36,7 @@ export default function BookingsPage() {
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
   const select = (d: string, s = start) => setParams({ d, s }, { replace: true });
   const tomorrow = addDays(today, 1);
+  const asking = useEnquiries('open').data?.length ?? 0;
 
   return (
     <>
@@ -61,6 +63,8 @@ export default function BookingsPage() {
         {day >= today && (
           <Link to={`/bookings/new?d=${day}`} className="btn btn-primary btn-lg btn-block"><CalendarPlus /> {t('booking_new')}</Link>
         )}
+
+        <Link to="/enquiries" className="btn btn-secondary btn-block"><MessagesSquare /> {t('enq_title')}{asking > 0 ? ` (${asking})` : ''}</Link>
 
         <Loaded q={q} skeleton="cards">
           {({ bookings, advances }) => {
