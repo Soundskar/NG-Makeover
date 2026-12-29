@@ -1,4 +1,4 @@
-import { ChevronRight, CircleHelp, Clock, GraduationCap, HardDriveDownload, History, IndianRupee, MessagesSquare, ListChecks, Mic, Scissors, Store, UserRound, Users } from 'lucide-react';
+import { ChevronRight, CircleHelp, Clock, GraduationCap, HardDriveDownload, History, IndianRupee, ListChecks, Scissors, Store, UserRound, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Page, TopBar } from '../../components/ui';
@@ -11,8 +11,6 @@ const groups: { title: TKey; items: Item[] }[] = [
   {
     title: 'more_daily',
     items: [
-      { to: '/voice', label: 'voice_title', icon: <Mic /> },
-      { to: '/enquiries', label: 'enq_title', icon: <MessagesSquare /> },
       { to: '/fees', label: 'followup_title', icon: <IndianRupee /> },
       { to: '/classes', label: 'classes_title', icon: <ListChecks /> },
       { to: '/help', label: 'help_title', icon: <CircleHelp /> },
