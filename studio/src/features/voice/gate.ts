@@ -1,8 +1,8 @@
 // The safety catch on sending and saving. The assistant can ask to, but the app
 // only agrees if it heard a clear yes itself, after the details were read out.
 
-const YES = new Set(['haan', 'han', 'haa', 'ha', 'haanji', 'hanji', 'yes', 'yeah', 'yep', 'ok', 'okay', 'bhejo', 'bhejdo', 'send',
-  'हाँ', 'हां', 'हा', 'हाँजी', 'हांजी', 'यस', 'ओके', 'भेजो', 'भेजदो', 'सेंड']);
+const YES = new Set(['haan', 'han', 'haa', 'ha', 'haanji', 'hanji', 'yes', 'yeah', 'yep', 'ok', 'okay', 'bhejo', 'bhejdo', 'bhejiye', 'bhejie', 'send', 'done',
+  'हाँ', 'हां', 'हा', 'हाँजी', 'हांजी', 'यस', 'ओके', 'भेजो', 'भेजदो', 'भेजिए', 'भेजिये', 'सेंड', 'सेन्ड', 'डन', 'येस']);
 const YES_PHRASE = /(^| )(bhej (do|dijiye|dijie|dena|de)|theek hai|thik hai|भेज (दो|दीजिए|दीजिये|देना|दे)|ठीक है)( |$)/;
 // Words that may sit next to a yes without changing it. Any other word ("nahi",
 // "lekin", "ruko", a new price) means it is not a plain yes, and we ask again.
@@ -12,12 +12,14 @@ const DO_WORDS = ['karo', 'kardo', 'save', 'sahi', 'करो', 'करदो', 
 /** "Haan bana do": may sit next to a yes when something is being added or changed, never when it is being cancelled or removed. */
 const MAKE_WORDS = ['bana', 'banao', 'banado', 'jod', 'jodo', 'laga', 'likh', 'likho', 'add', 'renew', 'बना', 'बनाओ', 'बनादो', 'जोड़', 'जोड़ो', 'लगा', 'लिख', 'लिखो', 'ऐड', 'रिन्यू'].map((w) => w.normalize('NFC'));
 const FILLER = new Set(['ji', 'bilkul', 'theek', 'thik', 'hai', 'bhej', 'do', 'dijiye', 'dijie', 'dena', 'de', 'kar', 'ab', 'abhi', 'please', 'it', 'usko', 'use', 'unko', 'unhe',
+  'this', 'that', 'the', 'message', 'msg', 'reply', 'jawab', 'yeh', 'ye', 'yahi', 'isko', 'ise', 'aap', 'na', 'sahi',
+  'इट', 'दिस', 'दैट', 'द', 'मैसेज', 'मेसेज', 'मेसज', 'रिप्लाई', 'जवाब', 'यह', 'ये', 'यही', 'इसको', 'इसे', 'आप', 'ना', 'सही', 'दें',
   'जी', 'बिल्कुल', 'बिलकुल', 'ठीक', 'है', 'भेज', 'दो', 'दीजिए', 'दीजिये', 'देना', 'दे', 'कर', 'अब', 'अभी', 'प्लीज', 'प्लीज़', 'उसको', 'उसे', 'उनको', 'उन्हें'].map((w) => w.normalize('NFC')));
 
 /** `also`: for saving, words that fit this one job, such as "cancel" when that is what was asked. */
 export function isClearYes(heard: string, also?: string[]): boolean {
   const words = heard.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!words.length || words.length > 8) return false;
+  if (!words.length || words.length > 10) return false;
   const extra = also && [...DO_WORDS, ...(also.length ? [] : MAKE_WORDS), ...also.map((w) => w.normalize('NFC'))];
   if (!words.every((w) => YES.has(w) || FILLER.has(w) || extra?.includes(w))) return false;
   const said = words.join(' ');

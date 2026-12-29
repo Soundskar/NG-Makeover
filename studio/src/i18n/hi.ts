@@ -744,6 +744,9 @@ export const hi: Record<TKey, string> = {
   do_sent: 'भेज दिया',
   err_wa_unsure: 'पता नहीं मैसेज गया या नहीं। पहले WhatsApp में चैट देखिए।',
   err_wa_failed: 'मैसेज नहीं गया। WhatsApp ने उसे नहीं लिया।',
+  err_wa_balance: 'मैसेज नहीं गया: WhatsApp वॉलेट खाली है। जवाब यहीं है।',
+  ask_carry_on: 'बात आगे बढ़ाने के लिए दबाइए',
+  ask_new_chat: 'नई बात शुरू करें',
   err_wa_late: 'मैसेज नहीं गया। उनका आखिरी मैसेज 24 घंटे से पुराना है, WhatsApp में जवाब दीजिए।',
   do_or_say_send: '"हाँ" बोलिए या भेजें दबाइए',
   do_wa_reply: 'WhatsApp का जवाब',
@@ -821,8 +824,8 @@ export const hi: Record<TKey, string> = {
   voice_sent_practice: 'अभ्यास का जवाब हो गया। कुछ भेजा नहीं गया।',
   voice_reset: 'अभ्यास फिर से शुरू करें',
   voice_err_mic: 'माइक बंद है। फ़ोन की सेटिंग में इस ऐप को माइक की अनुमति दें।',
-  voice_err_connection: 'आवाज़ का कनेक्शन बंद हो गया। फिर शुरू करने के लिए माइक दबाएँ।',
-  voice_quiet: 'कोई बोल नहीं रहा था, इसलिए बंद कर दिया।',
+  voice_err_connection: 'आवाज़ का कनेक्शन टूट गया। आगे बात करने के लिए माइक दबाइए।',
+  voice_quiet: 'कोई बोल नहीं रहा था, इसलिए रुक गया। आगे बात करने के लिए माइक दबाइए।',
 
   // salon improvements
   salon_new_bill: 'नया बिल',

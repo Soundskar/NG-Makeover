@@ -1335,10 +1335,18 @@ async function whatsappReply(a: Row): Promise<Plan> {
   const chat = pick(chatsOf(said, every), (x) => `${x.name} (number ending ${x.phone.slice(-4)})`,
     `No WhatsApp chat with ${said}. Chats: ${every.slice(0, 8).map((x) => x.name).join(', ') || 'none'}. To write to someone first, use the whatsapp tool.`);
   if (!chat.canReply) throw new Ask(`${chat.name}'s last message is more than 24 hours old, so WhatsApp does not let the app reply. Tell her, and offer the whatsapp tool with own_words: she then taps send in WhatsApp herself.`);
-  const request = crypto.randomUUID();
+  let request = crypto.randomUUID();
   return {
     title: 'do_wa_reply', lines: [`${chat.name} · ${formatPhone(chat.phone)}`, text, hindi], sends: true, yes: ['bhej', 'bhejo', 'send', 'भेज', 'भेजो', 'सेंड'],
-    run: async () => ({ saved: true, ...(await sendReply(chat.phone, text, request)) }),
+    run: async () => {
+      try {
+        return { saved: true, ...(await sendReply(chat.phone, text, request)) };
+      } catch (e) {
+        // It surely did not go, so another try is a new message. If that is not certain, the old id stops a second copy.
+        if (e instanceof Error && /not sent/i.test(e.message)) request = crypto.randomUUID();
+        throw e;
+      }
+    },
   };
 }
 

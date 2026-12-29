@@ -899,10 +899,16 @@ div.svc-card:active { transform: none; }
 @keyframes ask-pulse { 50% { box-shadow: 0 0 0 9px rgb(255 255 255 / 0.22); } }
 .ask-title { display: block; font-family: var(--display); font-size: 1.5rem; font-weight: 800; line-height: 1.2; letter-spacing: var(--tight); }
 .ask-sub { display: block; margin-top: 2px; font-size: 0.9375rem; color: rgb(255 255 255 / 0.85); }
+.ask-chat { display: flex; flex-direction: column; gap: 8px; max-height: 38vh; overflow-y: auto; margin-top: 14px; font-size: 1.0625rem; line-height: 1.55; overflow-wrap: anywhere; }
+.ask-chat { padding-right: 6px; }
+/* The card and its button must fit on the screen too. */
+.ask-chat.short { max-height: 15vh; }
+.ask-chat p { max-width: 88%; padding: 8px 12px; border-radius: 14px; background: rgb(255 255 255 / 0.14); }
+.ask-chat [data-who='her'] { align-self: flex-end; background: var(--accent); color: var(--text); }
+.ask-chat [data-who='app'] { align-self: center; padding: 0; background: none; font-size: 0.9375rem; font-weight: 600; }
+.ask .ask-new { display: block; min-height: 44px; margin-top: 10px; padding: 8px 0; background: none; font-weight: 600; font-size: 0.9375rem; text-decoration: underline; }
 .ask-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .ask-examples button { min-height: 44px; padding: 8px 14px; border-radius: 22px; background: rgb(255 255 255 / 0.14); font-weight: 600; font-size: 0.9375rem; }
-.ask-words { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; margin-top: 14px; padding: 0 8px 6px 0; font-size: 1.0625rem; line-height: 1.6; }
-.ask-heard { color: var(--accent); font-weight: 600; }
 
 /* What it is about to do. */
 .ask-plan { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 12px 14px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
@@ -922,7 +928,7 @@ div.svc-card:active { transform: none; }
 .ask-bar .ask-mic { width: 52px; height: 52px; }
 .ask-bar .ask-mic svg { width: 24px; height: 24px; }
 .ask-bar .ask-title { font-size: 1.125rem; }
-.ask-bar .ask-words { max-height: 22vh; margin-top: 8px; font-size: 1rem; }
+.ask-bar .ask-chat { max-height: 22vh; margin-top: 8px; font-size: 1rem; }
 .ask-space { height: 150px; }
 
 /* The practice screen. */

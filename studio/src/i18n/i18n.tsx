@@ -66,6 +66,7 @@ export function useI18n(): I18n {
 export function errorText(err: unknown, t: TFn): string {
   const msg = err instanceof Error ? err.message : String(err ?? '');
   if (/not certain whether|Check the chat in WhatsApp/i.test(msg)) return t('err_wa_unsure');
+  if (/not sent.*balance/i.test(msg)) return t('err_wa_balance');
   if (/message was not sent|it was not sent/i.test(msg)) return t('err_wa_failed');
   if (/more than 24 hours old/i.test(msg)) return t('err_wa_late');
   if (/Failed to fetch|Load failed|NetworkError|network|Failed to send a request/i.test(msg)) return t('err_network');

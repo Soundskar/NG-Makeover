@@ -28,6 +28,10 @@ export interface VoiceHooks {
     /** The plan on her screen, waiting for her yes. Null once it is saved or dropped. */
     onPlan: (p: Plan | null) => void;
     onSaved: (p: Plan, error?: unknown) => void;
+    /** The conversation up to now, so a new line to Gemini carries on where the last one stopped. */
+    soFar?: () => string[];
+    /** A plan still on her screen from before the line stopped. */
+    waiting?: Plan | null;
   };
   /** The first thing the app tells the assistant. Without it, the assistant waits for her to speak. */
   opening?: string;
@@ -49,7 +53,9 @@ interface ServerMessage {
 
 const SOCKET = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 /** Nobody has spoken for this long: hang up, so a forgotten phone doesn't run up a bill. */
-const QUIET_MS = 60_000;
+const QUIET_MS = 120_000;
+/** How often it tries again by itself when the line drops, before giving up. */
+const TRIES = 3;
 /** voiceIsolation cuts out the room on phones that have it; the others ignore it. */
 const MIC = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, voiceIsolation: true } as MediaTrackConstraints;
 /** At most about eight seconds of early speech, in 40 ms pieces. */
@@ -58,8 +64,8 @@ const EARLY = 200;
 const NO = /^\s*(nahi|nahin|no|rehne|rahne|नहीं|नही|रहने)(?![\p{L}\p{M}])/iu;
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
-async function getPass(mode: 'helper' | 'practice'): Promise<{ token: string; model: string }> {
-  const { data, error } = await supabase.functions.invoke('voice-token', { body: { mode } });
+async function getPass(mode: 'helper' | 'practice', soFar: string[] = []): Promise<{ token: string; model: string }> {
+  const { data, error } = await supabase.functions.invoke('voice-token', { body: { mode, ...(soFar.length && { so_far: soFar }) } });
   if (error) {
     const ctx = (error as { context?: Response }).context;
     const msg = ctx instanceof Response ? ((await ctx.json().catch(() => null)) as { error?: string } | null)?.error : null;
@@ -96,8 +102,27 @@ export class VoiceAgent {
   private quietTimer = 0;
   private state: VoiceState = 'off';
   private ended = false;
+  private tries = 0;
 
-  constructor(private hooks: VoiceHooks) {}
+  constructor(private hooks: VoiceHooks) {
+    const waiting = hooks.helper?.waiting;
+    if (waiting) this.putUp(waiting);
+  }
+
+  /** A plan goes on her screen. She must hear it, and say yes to it, on this line. */
+  private putUp(what: Plan): string {
+    const id = `p${Date.now().toString(36)}${++this.drafts}`;
+    this.plan = { id, what };
+    this.gate.newDraft(id, what.yes ?? []);
+    return id;
+  }
+
+  private pass(): Promise<{ token: string; model: string }> {
+    const helper = this.hooks.helper;
+    if (!helper) return getPass('practice');
+    const p = this.plan;
+    return getPass('helper', [...(helper.soFar?.() ?? []), ...(p ? [`App: still on her screen and NOT done yet, plan_id ${p.id}: ${p.what.lines.join(' / ')}`] : [])]);
+  }
 
   /** Call straight from the tap: phones only allow sound that a tap started. */
   async start(): Promise<void> {
@@ -106,7 +131,7 @@ export class VoiceAgent {
       this.ctx = new AudioContext();
       void this.ctx.resume();
       // Everything at once, so she waits for the slowest and not for the sum.
-      const pass = getPass(this.hooks.helper ? 'helper' : 'practice');
+      const pass = this.pass();
       pass.catch(() => undefined); // handled below, once the mic has answered
       const worklet = this.ctx.audioWorklet.addModule('/mic-worklet.js');
       worklet.catch(() => undefined);
@@ -132,6 +157,11 @@ export class VoiceAgent {
     this.end(null);
   }
 
+  /** She opened another app: the mic goes off, but nothing is forgotten. */
+  pause(): void {
+    this.end(null, undefined, true);
+  }
+
   /** She tapped Send on the screen instead of saying yes. */
   sentByTap(d: Draft): void {
     if (this.draft?.id === d.id) this.dropDraft();
@@ -149,8 +179,26 @@ export class VoiceAgent {
     };
     ws.onclose = (e) => {
       if (!this.ended) console.warn('Voice connection closed', e.code, e.reason);
-      this.end('connection');
+      if (this.ended || this.socket !== ws) return;
+      if (this.hooks.helper && this.tries < TRIES) void this.again();
+      else this.end('connection');
     };
+  }
+
+  /** The line dropped. The mic stays on, and what she says meanwhile is kept. */
+  private async again(): Promise<void> {
+    this.open = false;
+    this.setState('connecting');
+    while (!this.ended) {
+      try {
+        await wait(400 * this.tries++);
+        const p = await this.pass();
+        if (!this.ended) this.connect(p);
+        return;
+      } catch (e) {
+        if (this.tries >= TRIES) this.end('connection', e);
+      }
+    }
   }
 
   private write(msg: unknown): void {
@@ -192,8 +240,9 @@ export class VoiceAgent {
     this.lastActivity = Date.now();
     this.open = true;
     this.setState('listening');
-    if (this.hooks.opening) this.say(this.hooks.opening);
-    else for (const piece of this.early) this.sendSound(piece);
+    if (this.tries) this.say('(From the app: the line dropped for a moment and is back. She heard nothing about it. If she was waiting for an answer, give it now. Otherwise say only "Ji, boliye".)');
+    else if (this.hooks.opening) this.say(this.hooks.opening);
+    for (const piece of this.early) this.sendSound(piece);
     this.early = [];
   }
 
@@ -213,13 +262,14 @@ export class VoiceAgent {
         this.heard += c.inputTranscription.text;
         this.gate.herWords(c.inputTranscription.text);
         this.hooks.onHeard(this.heard.trim());
-        if (this.plan?.readOut && NO.test(this.heard.normalize('NFC'))) this.dropPlan();
+        if (this.plan?.readOut && !this.plan.what.sends && NO.test(this.heard.normalize('NFC'))) this.dropPlan();
       }
       if (c.outputTranscription?.text) {
         this.said += c.outputTranscription.text;
         this.hooks.onSaid?.(this.said.trim());
       }
       if (c.turnComplete || c.interrupted) this.said = '';
+      if (c.turnComplete) this.tries = 0; // it really works again
       for (const p of c.modelTurn?.parts ?? []) {
         if (p.inlineData?.data) this.play(p.inlineData.data);
       }
@@ -227,12 +277,13 @@ export class VoiceAgent {
       if (c.interactionStatus === 'IDLE' && this.state === 'thinking') this.setState('listening');
     }
 
+    const line = this.socket;
     for (const call of m.toolCall?.functionCalls ?? []) {
       void this.run(call.name, call.args ?? {}).catch((e: unknown) => {
         console.error('Voice look-up failed', call.name, e);
         return { error: 'The app could not get this just now. Tell her, and do not guess.' };
       }).then((output) => {
-        this.write({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { output } }] } });
+        if (this.socket === line) this.write({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response: { output } }] } });
       });
     }
   }
@@ -244,12 +295,15 @@ export class VoiceAgent {
     if (name === 'look_up') return helper.lookUp(args);
     if (name === 'finish') return this.finish(args);
 
+    // She has said yes, and it is writing the same thing again instead of doing it. Asking twice drives her mad.
+    const up = this.plan;
+    if (up?.what.sends && name === 'whatsapp_reply' && this.gate.allows(up.id)) {
+      return { plan_id: up.id, already_on_her_screen: true, next: 'She has already said yes to the reply on her screen. Call finish with this plan_id and "save" now. Do not ask again.' };
+    }
     const r = await helper.act(name, args);
     if (this.ended) return { error: 'She hung up.' };
     if ('answer' in r) return r.answer;
-    const id = `p${++this.drafts}`;
-    this.plan = { id, what: r.plan };
-    this.gate.newDraft(id, r.plan.yes ?? []);
+    const id = this.putUp(r.plan);
     this.talking = false; // whatever it says next counts as reading this out
     helper.onPlan(r.plan);
     return {
@@ -263,7 +317,7 @@ export class VoiceAgent {
   private async finish(args: Row): Promise<Row> {
     const plan = this.plan;
     if (!plan && args.do === 'forget') return { saved: false, forgotten: true };
-    if (!plan || plan.id !== args.plan_id) return { saved: false, error: 'That is no longer on her screen. Start again with the right tool.' };
+    if (!plan || plan.id !== args.plan_id) return { saved: false, error: 'That is no longer on her screen. Call the right tool again yourself with what she has already told you. Do not ask her to repeat it.' };
     if (args.do === 'forget') {
       this.dropPlan();
       return { saved: false, forgotten: true };
@@ -291,6 +345,12 @@ export class VoiceAgent {
     } catch (e) {
       this.hooks.helper!.onSaved(plan.what, e);
       const msg = e instanceof Error ? e.message : String(e);
+      if (plan.what.sends && /not sent/i.test(msg) && !this.ended) {
+        const plan_id = this.putUp(plan.what);
+        this.talking = false;
+        this.hooks.helper!.onPlan(plan.what);
+        return { sent: false, error: msg, plan_id, next: /balance/i.test(msg) ? 'Tell her once, plainly: it was not sent, because the WhatsApp wallet is empty and has to be recharged first. Trying again now will not help, so do not ask to send it again. The reply stays on her screen.' : 'Tell her plainly it was not sent, and why. The reply is still on her screen, so never ask her to say it again. If she wants to try again, call finish with this plan_id after her yes.' };
+      }
       return /fetch|network/i.test(msg)
         ? { saved: false, error: 'The internet dropped, so it is not certain whether this was saved. Look it up before trying again.' }
         : { saved: false, error: msg };
@@ -411,10 +471,10 @@ export class VoiceAgent {
     this.hooks.onState(s);
   }
 
-  private end(problem: VoiceProblem | null, error?: unknown): void {
+  private end(problem: VoiceProblem | null, error?: unknown, keep = problem !== null): void {
     if (this.ended) return;
     this.ended = true;
-    if (this.plan) this.dropPlan();
+    if (this.plan && !keep) this.dropPlan();
     this.release();
     this.setState('off');
     this.hooks.onEnd(problem, error);

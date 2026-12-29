@@ -4,7 +4,7 @@
 // (thirty for the assistant on Home).
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { assistantSetup, helperSetup, MODEL, setup } from './setup.ts';
+import { assistantSetup, helperSetup, MODEL, setup, soFarFrom } from './setup.ts';
 
 // The practice screen works without a login; the assistant on Home never does. Set
 // this to false, and deploy again, before a paid Gemini key or real client messages go in.
@@ -30,7 +30,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Not allowed.' }, 405);
 
   try {
-    const { mode } = await req.json().catch(() => ({})) as { mode?: string };
+    const { mode, so_far } = await req.json().catch(() => ({})) as { mode?: string; so_far?: unknown };
     // 'assistant' only looks things up: phones that haven't updated yet still ask for it.
     const helper = mode === 'helper';
     const assistant = helper || mode === 'assistant';
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
         newSessionExpireTime: inMinutes(1),
         expireTime: inMinutes(helper ? 30 : 10),
         // No fieldMask: everything in setup is locked, the phone can't override it.
-        bidiGenerateContentSetup: helper ? helperSetup(new Date()) : assistant ? assistantSetup : setup,
+        bidiGenerateContentSetup: helper ? helperSetup(new Date(), soFarFrom(so_far)) : assistant ? assistantSetup : setup,
       }),
     });
     if (!res.ok) {

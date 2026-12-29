@@ -742,6 +742,9 @@ export const en = {
   do_sent: 'Sent',
   err_wa_unsure: 'Not sure if the message went. Check the chat in WhatsApp first.',
   err_wa_failed: 'The message was not sent. WhatsApp did not accept it.',
+  err_wa_balance: 'Not sent: the WhatsApp wallet is empty. The reply is still here.',
+  ask_carry_on: 'Tap to carry on',
+  ask_new_chat: 'Start a new chat',
   err_wa_late: 'Not sent. Her last message is over 24 hours old, so reply in WhatsApp.',
   do_or_say_send: 'Say "haan" or tap Send',
   do_wa_reply: 'WhatsApp reply',
@@ -819,8 +822,8 @@ export const en = {
   voice_sent_practice: 'Practice reply done. Nothing was sent.',
   voice_reset: 'Start practice again',
   voice_err_mic: 'The microphone is off. Allow it for this app in your phone settings.',
-  voice_err_connection: 'The voice connection ended. Tap the mic to start again.',
-  voice_quiet: 'Stopped, as nobody was talking.',
+  voice_err_connection: 'The voice connection ended. Tap the mic to carry on.',
+  voice_quiet: 'Stopped, as nobody was talking. Tap the mic to carry on.',
 
   // salon improvements
   salon_new_bill: 'New bill',
