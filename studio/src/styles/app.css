@@ -908,6 +908,7 @@ div.svc-card:active { transform: none; }
 .ask-plan { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 12px 14px 14px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .ask-plan strong { font-size: 1.125rem; }
 .ask-plan ul { margin: 0; padding: 0; list-style: none; max-height: 34vh; overflow-y: auto; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ask-plan li + li { margin-top: 6px; }
 .ask .ask-plan .btn { justify-content: center; }
 .ask .ask-plan .btn-primary { color: var(--on-primary); }
 .ask-or { text-align: center; font-size: 0.9375rem; color: var(--text-2); }

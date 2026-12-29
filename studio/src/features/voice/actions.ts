@@ -18,6 +18,7 @@ import { dueMessage, type DueClient, type DueService } from '../salon/due';
 import { helpLink } from '../help/data';
 import { SOURCES } from '../students/data';
 import { reminderMessage } from '../students/messages';
+import { chats, chatsOf, sendReply } from './chats';
 import { all, hhmm, isDay, people, type Row } from './lookup';
 import { closestNames, sameName } from './names';
 import { readBill } from './oneline';
@@ -37,6 +38,8 @@ export interface Plan {
   /** Other words that mean yes to this one: "cancel kar do". */
   yes?: string[];
   run: () => Promise<Row>;
+  /** It goes to a client, so the button says Send and not Save. */
+  sends?: boolean;
   /** A WhatsApp message. Phones only open it from a tap, and she sends it there herself. */
   link?: string;
 }
@@ -1322,6 +1325,23 @@ async function whatsapp(a: Row, c: Ctx): Promise<Plan> {
   return { title: 'do_whatsapp', lines: [`${who} · ${formatPhone(phone!)}`, text], link, run: async () => { await after(); return { opened: true }; } };
 }
 
+/** An answer in a WhatsApp chat. The app sends it itself, after her yes. */
+async function whatsappReply(a: Row): Promise<Plan> {
+  const said = need(str(a.phone) || str(a.to), 'Ask her who the reply is for.');
+  const text = need(str(a.text), 'Ask her what the reply should say.');
+  const hindi = need(str(a.hindi), 'Send the same reply in Hindi too, in "hindi", so she can check it.');
+  if (text.length > 1000) throw new Ask('That is too long for one message. Make it shorter.');
+  const every = await chats();
+  const chat = pick(chatsOf(said, every), (x) => `${x.name} (number ending ${x.phone.slice(-4)})`,
+    `No WhatsApp chat with ${said}. Chats: ${every.slice(0, 8).map((x) => x.name).join(', ') || 'none'}. To write to someone first, use the whatsapp tool.`);
+  if (!chat.canReply) throw new Ask(`${chat.name}'s last message is more than 24 hours old, so WhatsApp does not let the app reply. Tell her, and offer the whatsapp tool with own_words: she then taps send in WhatsApp herself.`);
+  const request = crypto.randomUUID();
+  return {
+    title: 'do_wa_reply', lines: [`${chat.name} · ${formatPhone(chat.phone)}`, text, hindi], sends: true, yes: ['bhej', 'bhejo', 'send', 'भेज', 'भेजो', 'सेंड'],
+    run: async () => ({ saved: true, ...(await sendReply(chat.phone, text, request)) }),
+  };
+}
+
 export const SCREENS: Record<string, string> = {
   home: '/', summary: '/morning', new_bill: '/salon/new', salon_today: '/salon', close_day: '/salon/close', udhaar: '/salon/udhaar', staff_work: '/salon/work', notebook_check: '/salon/notebook', offers: '/offers', memberships: '/memberships', call_back: '/salon/callback', enquiries: '/enquiries',
   bookings: '/bookings', new_booking: '/bookings/new', clients: '/clients', reports: '/reports', classes: '/classes', students: '/students', new_student: '/students/new', fees: '/fees',
@@ -1343,7 +1363,7 @@ async function openScreen(a: Row, c: Ctx): Promise<Row> {
 export const ACTIONS = {
   booking, bill, udhaar_payment: udhaarPayment, close_day: closeDay, client,
   attendance, fees, admission, student, progress,
-  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, membership, enquiry, ask_for_help: askForHelp, whatsapp,
+  price_list: priceList, studio_settings: studioSettings, team_member: teamMember, this_app: thisApp, offer: offerAction, membership, enquiry, ask_for_help: askForHelp, whatsapp, whatsapp_reply: whatsappReply,
 } satisfies Record<string, (a: Row, c: Ctx) => Promise<Plan>>;
 
 /** A plan to say back to her, a finished answer, or a question to ask. */

@@ -6,6 +6,7 @@ import { isCurrent, isOpen, offersBoard } from '../offers/data';
 import { addDays, daysUntilBirthday, todayIST, weekdayOf } from '../../lib/dates';
 import { isScheduledOn } from '../../lib/schedule';
 import { must, supabase } from '../../lib/supabase';
+import { chats, chatsOf, forHer } from './chats';
 import { closestNames, sameName } from './names';
 
 // What the voice assistant can look up. It runs on her phone with her own login,
@@ -443,9 +444,28 @@ async function help() {
   return { waiting: all.filter((r) => !r.done_at).length, ...listed(all.map((r) => ({ asked_for: r.text, on: r.created_at.slice(0, 10), done: Boolean(r.done_at) })), 'requests') };
 }
 
+/** WhatsApp messages from clients: who is waiting for an answer, or one whole chat. */
+async function whatsappChats({ name }: Asked) {
+  const every = await chats();
+  if (!name) {
+    const waiting = every.filter((c) => c.waiting.length);
+    return {
+      waiting_for_an_answer: waiting.length,
+      ...listed(waiting.map((c) => ({ client: c.name, phone: c.phone, messages: c.waiting.slice(-6).map(forHer), can_reply_from_here: c.canReply })), 'chats'),
+      ...(!waiting.length && { last_messages_from: every.slice(0, 5).map((c) => c.name) }),
+      note: 'Only messages since WhatsApp was connected, from the last 14 days.',
+    };
+  }
+  const hits = chatsOf(name, every);
+  if (!hits.length) return { found: 0, similar_names: closestNames(name, every.map((c) => c.name)) };
+  if (hits.length > 1) return { found: hits.length, ask: 'Several match. Ask her which one.', ...listed(hits.map((c) => ({ client: c.name, phone: c.phone })), 'chats') };
+  const c = hits[0]!;
+  return { client: c.name, phone: c.phone, waiting_for_an_answer: c.waiting.length, can_reply_from_here: c.canReply, messages: c.messages.slice(-20).map(forHer) };
+}
+
 export const LOOKUPS = {
   today, bookings, sales, bills, staff, clients, call_back: callBack, udhaar, day_closing: dayClosing,
-  students, fees, classes, prices, studio, changes, offers, memberships, enquiries, notebook, help,
+  students, fees, classes, prices, studio, changes, offers, memberships, enquiries, notebook, help, whatsapp_chats: whatsappChats,
 } satisfies Record<string, (a: Asked) => Promise<Row>>;
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);

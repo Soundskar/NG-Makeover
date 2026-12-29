@@ -122,7 +122,7 @@ describe('reminders and offers', () => {
 
 describe('the backup', () => {
   // Not records of the business, or kept back on purpose (PINs).
-  const SKIP = ['saved_once', 'staff_logins', 'receipt_counters', 'notebook_pages'];
+  const SKIP = ['saved_once', 'staff_logins', 'receipt_counters', 'notebook_pages', 'wa_messages'];
   it('has every table, each in a fixed order', async () => {
     const all = (await su(`select tablename t from pg_tables where schemaname = 'public'`)).map((r) => r.t as string);
     expect(TABLES.map((x) => x.name).sort()).toEqual(all.filter((t) => !SKIP.includes(t)).sort());

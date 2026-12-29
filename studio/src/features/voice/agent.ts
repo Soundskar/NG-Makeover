@@ -255,6 +255,7 @@ export class VoiceAgent {
     return {
       plan_id: id, saved: false, on_her_screen: r.plan.lines, ...(r.plan.careful?.length && { tell_her_first: r.plan.careful }),
       next: r.plan.link ? 'Tell her in Hindi what the message says, and to tap the green WhatsApp button. Only she can send it.'
+        : r.plan.sends ? 'NOT sent yet. Tell her in Hindi exactly what the reply says, with every price, date and time, and end with "Bhej doon?". Then wait. Only after she says yes, call finish.'
         : 'NOT saved yet, so do not say it is done, booked, added or changed. Say it back in Hindi as a question: every name, amount, date and time, and end with "Kar doon?". Then wait. Only after she says yes, call finish.',
     };
   }
@@ -268,7 +269,7 @@ export class VoiceAgent {
       return { saved: false, forgotten: true };
     }
     if (plan.what.link) return { saved: false, error: 'She sends WhatsApp messages herself, with the green button on her screen.' };
-    if (!(await this.saidYes(plan.id))) return { saved: false, error: 'The app did not hear a clear yes. Ask her once more: Kar doon?' };
+    if (!(await this.saidYes(plan.id))) return { saved: false, error: `The app did not hear a clear yes. Ask her once more: ${plan.what.sends ? 'Bhej doon' : 'Kar doon'}?` };
     if (this.ended || this.plan !== plan) return { saved: false, error: 'It changed on her screen.' };
     return this.save();
   }

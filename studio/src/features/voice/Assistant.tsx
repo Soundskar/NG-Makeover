@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, MessageCircle, Mic, Square, X } from 'lucide-react';
+import { Check, MessageCircle, Mic, Send, Square, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/auth';
@@ -70,7 +70,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           if (p.link && !error) return;
           haptic(error ? 'tap' : 'success');
           const { t: words } = now.current;
-          toast(error ? { kind: 'error', text: `${words('do_failed')}: ${errorText(error, words)}` } : { kind: 'success', text: `${words(p.title)}: ${words('do_saved')}` });
+          toast(error ? { kind: 'error', text: `${p.sends ? '' : `${words('do_failed')}: `}${errorText(error, words)}` } : { kind: 'success', text: `${words(p.title)}: ${words(p.sends ? 'do_sent' : 'do_saved')}` });
         },
       },
       ...(question && { opening: `(From the app: she tapped this question, answer it now: "${question}")` }),
@@ -126,8 +126,8 @@ function PlanCard({ plan, save, drop }: { plan: Plan; save: () => void; drop: ()
         </a>
       ) : (
         <>
-          <button className="btn btn-primary btn-lg btn-block" onClick={save}><Check /> {t('save')}</button>
-          <span className="ask-or">{t('do_or_say')}</span>
+          <button className="btn btn-primary btn-lg btn-block" onClick={save}>{plan.sends ? <Send /> : <Check />} {t(plan.sends ? 'voice_send' : 'save')}</button>
+          <span className="ask-or">{t(plan.sends ? 'do_or_say_send' : 'do_or_say')}</span>
         </>
       )}
     </div>

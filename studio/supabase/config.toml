@@ -23,3 +23,11 @@ verify_jwt = false
 # Closed: it only switches the old Guest off.
 [functions.open-login]
 verify_jwt = false
+
+# Called by Gupshup, which can't log in: a secret at the end of the address is checked instead.
+[functions.whatsapp-in]
+verify_jwt = false
+
+# The function checks the login itself.
+[functions.whatsapp-send]
+verify_jwt = false
