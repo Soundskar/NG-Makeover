@@ -31,3 +31,7 @@ verify_jwt = false
 # The function checks the login itself.
 [functions.whatsapp-send]
 verify_jwt = false
+
+# Called by the family computer, which can't log in: it sends a secret key instead.
+[functions.daily-video]
+verify_jwt = false

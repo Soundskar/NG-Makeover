@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle, BellRing, Cake, CalendarCheck, CalendarClock, ChevronRight, HandCoins, HardDriveDownload, Lock, IndianRupee, PhoneCall, ReceiptIndianRupee, Sun, UserPlus, UserX,
+  AlertTriangle, BellRing, Cake, CalendarCheck, CalendarClock, ChevronRight, Film, HandCoins, HardDriveDownload, Lock, IndianRupee, PhoneCall, ReceiptIndianRupee, Sun, UserPlus, UserX,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,6 +19,7 @@ import { useClientsDue } from '../salon/DueClients';
 import { Assistant } from '../voice/Assistant';
 import { summarizeDay, useClosing, useUdhaarStatus, useVisits } from '../salon/data';
 import { useActiveEnrollments, useFeeStatus, useSettings } from '../students/data';
+import { useVideoDays } from '../videos/data';
 
 export default function HomePage() {
   const me = useMe();
@@ -33,6 +34,7 @@ export default function HomePage() {
   const settings = useSettings();
   const enrollments = useActiveEnrollments();
   const udhaar = useUdhaarStatus();
+  const lastVideo = useVideoDays().data?.[0];
   const dueCount = useClientsDue().data?.length ?? 0;
   const tomorrow = addDays(today, 1);
   const soon = useBookings(today, tomorrow).data?.bookings ?? [];
@@ -138,6 +140,17 @@ export default function HomePage() {
         </span>
         <ChevronRight className="chev" />
       </Link>
+
+      {lastVideo && (
+        <Link to="/videos" className="card card-link row" style={{ display: 'flex' }}>
+          <span className="row-icon"><Film /></span>
+          <span className="grow">
+            <strong style={{ display: 'block' }}>{t('video_title')}</strong>
+            <span className="muted small">{lastVideo === today ? t('video_sub') : t('video_not_yet')}</span>
+          </span>
+          <ChevronRight className="chev" />
+        </Link>
+      )}
 
       <Link to="/salon" className="card card-link stack" style={{ gap: 2 }}>
         <div className="row-between"><span className="stat-label">{t('home_salon_today')}</span><ChevronRight className="chev" /></div>

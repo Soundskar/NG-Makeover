@@ -956,3 +956,6 @@ div.svc-card:active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* The video of the day: whole, and with the Download button still in view. */
+.day-video { display: block; width: 100%; max-height: 56vh; border-radius: var(--radius, 12px); background: #000; }
