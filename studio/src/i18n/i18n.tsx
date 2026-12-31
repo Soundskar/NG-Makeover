@@ -72,6 +72,7 @@ export function errorText(err: unknown, t: TFn): string {
   if (/Failed to fetch|Load failed|NetworkError|network|Failed to send a request/i.test(msg)) return t('err_network');
   if (/Invalid login credentials/i.test(msg)) return t('login_failed');
   if (/only be added for today/i.test(msg)) return t('err_today_only');
+  if (/changed on the same day/i.test(msg)) return t('err_change_window');
   if (/within 15 minutes/i.test(msg)) return t('err_cancel_window');
   if (/does not match the total/i.test(msg)) return t('err_split_mismatch');
   if (/must add up/i.test(msg)) return t('err_plan_mismatch');

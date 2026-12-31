@@ -22,7 +22,7 @@ import { ReviewSheet, shouldAskReview } from '../clients/ReviewSheet';
 import { SourceChips } from '../students/SourceChips';
 import { useSettings, type Source } from '../students/data';
 import { DISCOUNT_NOTES, DISCOUNT_REASONS, type DiscountReason } from './discounts';
-import { needsPrice, priceLabel, useFrequentServices, useServiceCatalog, useUdhaarForPhone } from './data';
+import { needsPrice, priceLabel, useFrequentServices, useServiceCatalog, useUdhaarForPhone, useVisit } from './data';
 import { CollectSheet } from './UdhaarSheets';
 
 interface Line {
@@ -87,7 +87,13 @@ function loadDraft(key: string): Partial<Draft> | null {
   }
 }
 
+/** A new bill, or a saved one being corrected (?edit=). Each starts from nothing, so one never leaks into the other. */
 export default function LogVisitPage() {
+  const [params] = useSearchParams();
+  return <BillPage key={params.toString()} />;
+}
+
+function BillPage() {
   const me = useMe();
   const { t, lang } = useI18n();
   const toast = useToast();
@@ -95,9 +101,12 @@ export default function LogVisitPage() {
   const [params] = useSearchParams();
   const today = todayIST();
   // The owner can add a missed entry for an earlier day (from the salon day screen).
-  const date = me.is_owner && params.get('date') ? params.get('date')! : today;
+  const editId = params.get('edit');
+  const editQ = useVisit(editId);
+  const editing = editQ.data;
+  const date = editing?.visit_date ?? (me.is_owner && params.get('date') ? params.get('date')! : today);
   // Started from a booking: services, client and advance come from it.
-  const bookingId = params.get('booking');
+  const bookingId = params.get('booking') ?? editing?.appointment_id ?? null;
   const bookingQ = useBooking(bookingId);
   const navigate = useNavigate();
   const settings = useSettings();
@@ -106,12 +115,12 @@ export default function LogVisitPage() {
 
   const catalog = useServiceCatalog();
   // A booking may hold a service that has since been hidden; it must still reach the bill.
-  const fullCatalog = useServiceCatalog(true, !!bookingId);
+  const fullCatalog = useServiceCatalog(true, !!bookingId || !!editId);
   const frequent = useFrequentServices();
   const team = useTeam();
 
   const storeKey = draftKey(me.id, date);
-  const [draft] = useState(() => (bookingId ? null : loadDraft(storeKey)));
+  const [draft] = useState(() => (bookingId || editId ? null : loadDraft(storeKey)));
   const [step, setStep] = useState<'pick' | 'review'>(draft?.step ?? 'pick');
   const [lines, setLines] = useState<Line[]>(draft?.lines ?? []);
   const [requestId, setRequestId] = useState(() => draft?.requestId ?? crypto.randomUUID());
@@ -144,7 +153,7 @@ export default function LogVisitPage() {
   const [bump, setBump] = useState(0);
 
   useEffect(() => {
-    if (bookingId) return; // a booking is its own draft
+    if (bookingId || editId) return; // a booking or a saved bill is its own draft
     try {
       if (lines.length) {
         const d: Draft = { requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote, discountWhy, answers };
@@ -153,7 +162,7 @@ export default function LogVisitPage() {
     } catch {
       // No storage: the entry just isn't kept between visits.
     }
-  }, [bookingId, storeKey, requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote, discountWhy, answers]);
+  }, [bookingId, editId, storeKey, requestId, step, lines, phone, client, pay, billStaff, splitOn, split, discountOn, discountKind, discountValue, discountNote, discountWhy, answers]);
 
   const doers = useMemo(
     () => (team.data ?? []).filter((p) => p.active && (p.is_staff || p.is_owner)),
@@ -206,7 +215,7 @@ export default function LogVisitPage() {
   useEffect(() => {
     const b = bookingQ.data?.booking;
     const all = fullCatalog.data?.services;
-    if (!b || !all || prefilled) return;
+    if (!b || !all || prefilled || editId) return;
     const picked = b.service_ids.map((id) => all.find((s) => s.id === id)).filter(Boolean) as Service[];
     // An agreed price is the price of the whole booking, shared over its services.
     const prices = b.quoted != null && picked.length ? shareOut(b.quoted, picked.map((s) => s.price)) : picked.map((s) => s.price);
@@ -220,11 +229,34 @@ export default function LogVisitPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookingQ.data, fullCatalog.data, prefilled]);
 
+  // Correcting a saved bill: everything starts as it was saved.
+  useEffect(() => {
+    const all = fullCatalog.data?.services;
+    if (!editing || !all || prefilled) return;
+    setLines([...editing.visit_lines].sort((a, b) => a.sort - b.sort).flatMap((l) => {
+      const service = all.find((s) => s.id === l.service_id);
+      return service ? [{ key: nextKey++, service, price: l.price, staffIds: [l.staff_id, ...l.shared_with] }] : [];
+    }));
+    setPhone(editing.client_phone ?? '');
+    setClient(editing.client_name ?? '');
+    const was = { cash: editing.paid_cash, upi: editing.paid_upi, card: editing.paid_card, udhaar: editing.paid_udhaar };
+    const used = (Object.keys(was) as PayKind[]).filter((k) => was[k] > 0);
+    if (used.length > 1) { setSplitOn(true); setSplit(was); } else setPay(used[0] ?? null);
+    if (editing.discount > 0) {
+      setDiscountOn(true);
+      setDiscountValue(editing.discount);
+      setDiscountWhy(editing.discount_reason ?? 'other');
+      setDiscountNote(editing.discount_note ?? '');
+    }
+    setStep('review');
+    setPrefilled(true);
+  }, [editing, fullCatalog.data, prefilled]);
+
   // Notes about her (allergies, preferences) and when she last asked for a review.
   const card = useClientCard(phone);
   const member = useClientMembership(phone).data;
   // Asked once, on her first bill here. An answer about another number doesn't count.
-  const askFirst = !!tenDigits && card.data?.visits === 0 && card.data.came_before == null;
+  const askFirst = !!tenDigits && !!card.data?.first_bill && card.data.came_before == null;
   const said: Answers = answers && answers.phone === tenDigits ? answers : { phone: tenDigits ?? '', before: null, heard: null };
   const heard = said.heard ?? card.data?.heard_from ?? null;
   const why = discountWhy === 'other' ? discountNote.trim() : discountWhy ? DISCOUNT_NOTES[discountWhy] : '';
@@ -279,11 +311,11 @@ export default function LogVisitPage() {
     setStep('pick');
   }
 
+  const leaveTo = me.is_owner ? `/salon?day=${date}` : '/my-day';
   const [backId] = useState(() => crypto.randomUUID());
   const save = useMutation({
     mutationFn: async () => {
-      const id = must(await supabase.rpc('log_visit', {
-      p: {
+      const bill = {
         request_id: requestId,
         paid_cash: parts.cash,
         paid_upi: parts.upi,
@@ -299,8 +331,9 @@ export default function LogVisitPage() {
         client_name: client.trim() || null,
         client_phone: tenDigits ?? (phone.trim() || null),
         lines: lines.map((l) => ({ service_id: l.service.id, price: l.price, staff_id: l.staffIds[0], shared_with: l.staffIds.slice(1) })),
-      },
-      })) as string;
+      };
+      const id = editId ?? must(await supabase.rpc('log_visit', { p: bill })) as string;
+      if (editId) must(await supabase.rpc('edit_visit', { p_id: editId, p: bill }));
       if (advanceLeft > 0) must(await supabase.rpc('return_advance', { p_appointment: bookingId, p_amount: advanceLeft, p_mode: backBy, p_request: backId }));
       return id;
     },
@@ -309,15 +342,16 @@ export default function LogVisitPage() {
       try { localStorage.removeItem(storeKey); } catch { /* nothing kept */ }
       const amount = formatINR(total);
       // A happy client with a phone number, not asked lately: offer the Google review request.
-      const ask = tenDigits && settings.data?.settings.google_review_url && shouldAskReview(card.data?.review_asked_on, today)
+      const ask = !editId && tenDigits && settings.data?.settings.google_review_url && shouldAskReview(card.data?.review_asked_on, today)
         ? { phone: tenDigits, name: client.trim() || null } : null;
-      const back = bookingId ? `/bookings?d=${bookingQ.data?.booking.day ?? today}` : undefined;
+      const back = editId ? leaveTo : bookingId ? `/bookings?d=${bookingQ.data?.booking.day ?? today}` : undefined;
       reset();
-      for (const k of ['visits', 'work', 'udhaar', 'bookings', 'booking', 'client', 'clients', 'client-card', 'clients-due', 'report']) {
+      for (const k of ['visits', 'work', 'udhaar', 'bookings', 'booking', 'client', 'clients', 'client-card', 'clients-due', 'report', 'visit']) {
         qc.invalidateQueries({ queryKey: [k] });
       }
       if (ask) setReviewFor({ ...ask, then: back });
       else if (back) navigate(back, { replace: true });
+      if (editId) { toast({ kind: 'success', text: t('entry_edit_saved') }); return; }
       toast({
         kind: 'success',
         text: t('log_saved', { amount }),
@@ -373,11 +407,20 @@ export default function LogVisitPage() {
     <ReviewPrompt r={reviewFor} onDone={() => { const to = reviewFor.then; setReviewFor(null); if (to) navigate(to, { replace: true }); }} />
   );
 
+  if (editId && !prefilled) {
+    return (
+      <>
+        <TopBar title={t('entry_edit')} back={me.is_owner ? '/salon' : '/my-day'} />
+        <Page><Loaded q={editQ}>{() => <Loaded q={fullCatalog}>{() => null}</Loaded>}</Loaded></Page>
+      </>
+    );
+  }
+
   // ---------- step 1: pick services ----------
   if (step === 'pick') {
     return (
       <>
-        <TopBar title={t('log_title')} back={lines.length > 0 ? undefined : me.is_owner ? '/salon' : undefined}
+        <TopBar title={editId ? t('entry_edit') : t('log_title')} back={lines.length > 0 ? undefined : editId ? leaveTo : me.is_owner ? '/salon' : undefined}
           actions={!me.is_owner && <LanguageButton />} />
         <Page>
           {dateBanner}
@@ -458,8 +501,8 @@ export default function LogVisitPage() {
   const pctShown = subtotal > 0 && discount > 0 ? Math.round((discount / subtotal) * 100) : 0;
   return (
     <>
-      <TopBar title={t('log_bill')} back={false} actions={
-        <button className="icon-btn" aria-label={t('log_discard')} onClick={() => setClearing(true)}><X /></button>
+      <TopBar title={editId ? t('entry_edit') : t('log_bill')} back={false} actions={
+        <button className="icon-btn" aria-label={editId ? t('entry_edit_leave') : t('log_discard')} onClick={() => { if (editId) navigate(leaveTo, { replace: true }); else setClearing(true); }}><X /></button>
       } />
       <Page>
         {dateBanner}
@@ -478,9 +521,9 @@ export default function LogVisitPage() {
               <input id="cn" className="input" value={client} onChange={(e) => setClient(e.target.value)} autoComplete="off"
                 aria-invalid={needsClient && !client.trim() ? true : undefined} />
             </Field>
-            {!!card.data?.visits && card.data.last_visit && (
-              <p className="muted small">{t('bill_known', { n: card.data.visits, date: formatDate(card.data.last_visit, lang, false) })}</p>
-            )}
+            {card.data && (card.data.visits && card.data.last_visit
+              ? <p className="muted small">{t('bill_known', { n: card.data.visits, date: formatDate(card.data.last_visit, lang, false) })}</p>
+              : <p className="muted small">{t(card.data.known ? 'bill_in_list' : 'bill_new_client')}</p>)}
             {askFirst && (
               <div className="stack" style={{ gap: 8, animation: 'row-in 0.25s' }}>
                 <Choices<'first' | 'before'> label={t('bill_first')} value={said.before == null ? null : said.before ? 'before' : 'first'}
@@ -707,7 +750,7 @@ export default function LogVisitPage() {
           {blocker && lines.length > 0 && <p className="save-hint">{blocker}</p>}
           <button className={`btn btn-lg btn-block ${blocker ? 'btn-wait' : 'btn-primary'}`} disabled={lines.length === 0 || save.isPending}
             aria-busy={save.isPending} onClick={onSave}>
-            <Check /> {advanceUsed > 0 ? t('log_save_collect', { amount: formatINR(toCollect) }) : t('log_save', { amount: formatINR(total) })}
+            <Check /> {editId ? t('entry_edit_save') : advanceUsed > 0 ? t('log_save_collect', { amount: formatINR(toCollect) }) : t('log_save', { amount: formatINR(total) })}
           </button>
         </div>
       </Page>

@@ -192,11 +192,11 @@ describe('salon log', () => {
     expect(v!.total).toBe(400);
   });
 
-  it('only the creator can cancel, and only within 15 minutes', async () => {
+  it('only the creator can cancel, and only on the same day', async () => {
     await expect(as('staff2', `select void_visit($1, 'oops')`, [visitId])).rejects.toThrow(/Not allowed/);
-    await su(`update visits set created_at = now() - interval '20 minutes' where id = $1`, [visitId]);
-    await expect(as('staff', `select void_visit($1, 'oops')`, [visitId])).rejects.toThrow(/15 minutes/);
-    await su(`update visits set created_at = now() where id = $1`, [visitId]);
+    await su(`update visits set visit_date = today_ist() - 1 where id = $1`, [visitId]);
+    await expect(as('staff', `select void_visit($1, 'oops')`, [visitId])).rejects.toThrow(/same day/);
+    await su(`update visits set visit_date = today_ist(), created_at = now() - interval '5 hours' where id = $1`, [visitId]);
     await as('staff', `select void_visit($1, 'Wrong service')`, [visitId]);
     const [v] = await su<{ voided: boolean; voided_by: string }>(`select voided, voided_by from visits where id = $1`, [visitId]);
     expect(v).toEqual({ voided: true, voided_by: U.staff });
@@ -288,10 +288,10 @@ describe('salon work log: discounts, udhaar, work per person', () => {
     expect(c).toEqual({ expected_cash: 845, upi_expected: 4000 });
   });
 
-  it('each person sees the work they did; the owner sees everyone\'s totals', async () => {
+  it('each person sees the work they did, without amounts; the owner sees everyone\'s totals', async () => {
     const d = await today();
     expect(await as('staff2', `select service_name, price, discount from my_work($1::date, $1::date)`, [d])).toEqual([
-      { service_name: 'Threading (eyebrows, forehead, upper lip, chin)', price: 50, discount: 7 },
+      { service_name: 'Threading (eyebrows, forehead, upper lip, chin)', price: null, discount: null },
     ]);
     const rows = await as('owner',
       `select staff_id, services::int, charged::int, discount::int, net::int from work_by_staff($1::date, $1::date) order by net desc`, [d]);
@@ -550,13 +550,14 @@ describe('clients, bookings and reviews', () => {
     (await as<{ id: string }>(who, `insert into appointments (client_phone, client_name, day, start_time, service_ids, services_text)
        values ($1, $2, $3, '11:00', $4::uuid[], $5) returning id`, [phone, name, day, `{${services.join(',')}}`, text]))[0]!.id;
 
-  it('keeps one card per client; staff see notes and history but never money, and not the list', async () => {
+  it('keeps one card per client; staff see notes but never past visits or money, and not the list', async () => {
     // Rekha was logged twice (₹50 each) in the reports tests.
     expect(await su(`select name from clients where phone = '9844444444'`)).toEqual([{ name: 'Rekha' }]);
     await as('owner', `update clients set notes = 'Sensitive skin', birth_day = 12, birth_month = 3 where phone = '9844444444'`);
     const [{ c }] = await as<{ c: Record<string, unknown> }>('staff', `select client_card('9844444444') as c`);
-    expect(c).toMatchObject({ name: 'Rekha', notes: 'Sensitive skin', visits: 2, birth_day: 12, birth_month: 3 });
-    expect(c).not.toHaveProperty('spent');
+    expect(c).toMatchObject({ name: 'Rekha', notes: 'Sensitive skin', known: true, first_bill: false, birth_day: 12, birth_month: 3 });
+    for (const k of ['spent', 'visits', 'last_visit', 'last_services', 'next_booking']) expect(c).not.toHaveProperty(k);
+    expect((await as<{ c: object }>('owner', `select client_card('9844444444') as c`))[0]!.c).toMatchObject({ visits: 2 });
     expect(await as('staff', `select * from clients`)).toHaveLength(0);
     await expect(as('staff', `select * from client_list()`)).rejects.toThrow(/Not allowed/);
     expect(await as('owner', `select visit_count, spent::int from client_list() where phone = '9844444444'`))
@@ -580,7 +581,7 @@ describe('clients, bookings and reviews', () => {
     expect(await as('staff', `select id from appointment_advances`)).toHaveLength(0);
     const card = async (who: Who) =>
       (await as<{ c: { next_booking: unknown } }>(who, `select client_card('9899999999') as c`))[0]!.c.next_booking;
-    expect(await card('staff')).toBeNull();
+    expect(await card('staff')).toBeUndefined();
     expect(await card('owner')).toMatchObject({ id: appt, services: 'Hydra facial' });
 
     const bill = (advance: number, cash: number) => log('owner', {
@@ -776,6 +777,9 @@ describe('offers', () => {
     expect(await card(first)).toMatchObject({ paid: 1000, due: 2000, state: 'going', pay: 'visits' });
     await expect(as('owner', 'select pay_offer($1, 2001)', [first])).rejects.toThrow(/more than what is left/);
     await as('staff', 'select pay_offer($1, 500)', [first]);
+    // She sees her own payment, not what the client has paid before or owes.
+    expect(await card(first, 'staff')).toMatchObject({ price: null, paid: null, due: null, payments: [{ amount: 500 }] });
+    expect((await card(first, 'staff')).payments).toHaveLength(1);
     const paid = (await card(first)).payments;
     expect(paid.length).toBe(2);
     await expect(as('staff', 'select undo_offer_payment($1)', [paid[0]!.id])).rejects.toThrow(/Not allowed/);
@@ -805,7 +809,9 @@ describe('offers', () => {
   });
 
   it('hides numbers from staff, tables from everyone but the owner, and the sheet from every login', async () => {
-    expect((await card(first, 'staff')).phone).toBeNull();
+    expect(await card(first, 'staff')).toMatchObject({ phone: null, price: null, paid: null, due: null, pay: 'visits', payments: [], details: 'Only Monday to Friday' });
+    expect((await card(first, 'staff')).items).toEqual((await card(first)).items);
+    expect((await board('staff')).map((o) => o.price)).toEqual((await board('owner')).map((o) => o.price));
     expect(await as('staff', 'select * from client_offer_payments')).toEqual([]);
     await expect(as('owner', 'insert into client_offer_payments (client_offer_id, amount) values ($1, 5)', [first])).rejects.toThrow(/permission denied/);
     await expect(as('trainer', 'select offers_board()')).rejects.toThrow(/Not allowed/);

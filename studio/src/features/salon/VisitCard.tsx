@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Ban, Phone } from 'lucide-react';
+import { Ban, Pencil, Phone } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTeamNames } from '../../auth/auth';
 import { ErrorBox, Field, Money, Sheet, useToast } from '../../components/ui';
 import { useI18n } from '../../i18n/i18n';
@@ -11,11 +12,9 @@ import type { VisitWithLines } from '../../lib/types';
 import { formatPhone } from '../../lib/whatsapp';
 import { doneBy, payModeLabel } from './data';
 
-const CANCEL_WINDOW_MS = 15 * 60_000;
-
-/** One logged visit. `canCancel` decides whether the cancel button shows. */
-export function VisitCard({ v, showCreator, canCancel }: {
-  v: VisitWithLines; showCreator?: boolean; canCancel: boolean;
+/** One bill, with buttons to correct or cancel it. Without `money` it shows no amounts: that is how employees see it. */
+export function VisitCard({ v, showCreator, money }: {
+  v: VisitWithLines; showCreator?: boolean; money: boolean;
 }) {
   const { t, lang } = useI18n();
   const nameOf = useTeamNames();
@@ -34,10 +33,12 @@ export function VisitCard({ v, showCreator, canCancel }: {
             </span>
           )}
         </div>
-        <div className="stack" style={{ gap: 0, alignItems: 'flex-end', textAlign: 'right', maxWidth: '45%' }}>
-          <Money n={v.total} className="title" />
-          <span className="muted small">{payModeLabel(v, t)}</span>
-        </div>
+        {money && (
+          <div className="stack" style={{ gap: 0, alignItems: 'flex-end', textAlign: 'right', maxWidth: '45%' }}>
+            <Money n={v.total} className="title" />
+            <span className="muted small">{payModeLabel(v, t)}</span>
+          </div>
+        )}
       </div>
       <ul className="stack" style={{ gap: 4, listStyle: 'none' }}>
         {lines.map((l) => (
@@ -46,14 +47,16 @@ export function VisitCard({ v, showCreator, canCancel }: {
               {l.service_name}
               <span className="muted"> · {doneBy(l).map(nameOf).join(' + ')}</span>
             </span>
-            <span className="num" style={{ textAlign: 'right' }}>
-              {l.price < l.list_price && <s className="muted" style={{ marginRight: 6 }}>{formatINR(l.list_price)}</s>}
-              {formatINR(l.price)}
-            </span>
+            {money && (
+              <span className="num" style={{ textAlign: 'right' }}>
+                {l.price < l.list_price && <s className="muted" style={{ marginRight: 6 }}>{formatINR(l.list_price)}</s>}
+                {formatINR(l.price)}
+              </span>
+            )}
           </li>
         ))}
       </ul>
-      {(v.discount > 0 || v.paid_udhaar > 0) && (
+      {money && (v.discount > 0 || v.paid_udhaar > 0) && (
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {v.discount > 0 && (
             <span className="badge badge-success">
@@ -63,22 +66,25 @@ export function VisitCard({ v, showCreator, canCancel }: {
           {v.paid_udhaar > 0 && <span className="badge badge-warning">{t('entry_udhaar_badge', { amount: formatINR(v.paid_udhaar) })}</span>}
         </div>
       )}
+      {v.visit_edits?.map((e) => (
+        <p key={e.id} className="muted small">
+          {t('entry_edited', { name: e.edited_by ? nameOf(e.edited_by) : '?', time: formatClock(e.edited_at, lang) })}<br />
+          {t('entry_edited_before', { bill: e.before })}
+        </p>
+      ))}
       {v.voided ? (
         <span className="badge badge-danger" style={{ alignSelf: 'flex-start' }}>
           {t('entry_cancelled')}{v.void_reason ? `: ${v.void_reason}` : ''}
         </span>
-      ) : canCancel && (
-        <button className="btn btn-sm btn-danger" style={{ alignSelf: 'flex-start' }} onClick={() => setCancelOpen(true)}>
-          <Ban /> {t('entry_cancel')}
-        </button>
+      ) : (
+        <div className="row" style={{ gap: 8 }}>
+          <Link to={`/salon/new?edit=${v.id}`} className="btn btn-sm btn-secondary"><Pencil /> {t('entry_edit')}</Link>
+          <button className="btn btn-sm btn-danger" onClick={() => setCancelOpen(true)}><Ban /> {t('entry_cancel')}</button>
+        </div>
       )}
       {cancelOpen && <CancelSheet visitId={v.id} onClose={() => setCancelOpen(false)} />}
     </article>
   );
-}
-
-export function withinCancelWindow(createdAt: string): boolean {
-  return Date.now() - new Date(createdAt).getTime() < CANCEL_WINDOW_MS;
 }
 
 function CancelSheet({ visitId, onClose }: { visitId: string; onClose: () => void }) {

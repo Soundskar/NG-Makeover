@@ -1,19 +1,61 @@
-import { Camera, CheckCircle2, ChevronLeft, ChevronRight, Info, RefreshCw } from 'lucide-react';
-import { Fragment, useRef, useState, type ReactNode } from 'react';
+import { Camera, CheckCircle2, ChevronLeft, ChevronRight, Info, RefreshCw, Send } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMe, useTeamNames } from '../../auth/auth';
 import { Confirm, ErrorBox, Loaded, Page, TopBar, useToast } from '../../components/ui';
 import { errorText, useI18n, type TFn } from '../../i18n/i18n';
 import { addDays, formatClock, formatDate, formatWeekday, todayIST } from '../../lib/dates';
 import { formatINR } from '../../lib/money';
-import { notebookPhoto, useNotebook, useNotebookChange, type Diff, type Item, type NotebookPage as PageRow } from './notebook';
+import { notebookPhoto, useNotebook, useNotebookChange, useSendPage, useSentPages, type Diff, type Item, type NotebookPage as PageRow } from './notebook';
 
 const GROUPS = ['only_book', 'only_app', 'different', 'unsure'] as const;
 
-/** Evening check: photograph the notebook page and see where it differs from the app. */
 export default function NotebookPage() {
+  return useMe().is_owner ? <CheckPage /> : <SendPhoto />;
+}
+
+/** Employees: take the photo and send it. What is in it is for the owner. */
+function SendPhoto() {
+  const { t } = useI18n();
+  const today = todayIST();
+  const sent = useSentPages(today).data?.sent ?? 0;
+  const send = useSendPage(today);
+  const camera = useRef<HTMLInputElement>(null);
+  const [shot, setShot] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
+  return (
+    <>
+      <TopBar title={t('book_title_send')} back="/my-day" />
+      <Page>
+        <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) { send.reset(); setShot({ file, url: URL.createObjectURL(file) }); }
+        }} />
+        {shot ? (
+          <>
+            <img src={shot.url} alt={t('book_photos')} style={{ width: '100%', maxHeight: '60vh', objectFit: 'contain', borderRadius: 12 }} />
+            {send.error && <ErrorBox error={send.error} />}
+            <button className="btn btn-gold btn-lg btn-block" aria-busy={send.isPending} disabled={send.isPending}
+              onClick={() => send.mutate(shot.file, { onSuccess: () => setShot(null) })}><Send /> {t('book_send')}</button>
+            <button className="btn btn-secondary btn-block" disabled={send.isPending} onClick={() => camera.current?.click()}><Camera /> {t('book_again')}</button>
+          </>
+        ) : (
+          <>
+            {sent > 0
+              ? <div className="notice notice-success"><CheckCircle2 /><span className="grow">{t('book_sent', { n: sent })}</span></div>
+              : <p className="muted">{t('book_send_help')}</p>}
+            <button className="btn btn-gold btn-lg btn-block" onClick={() => camera.current?.click()}><Camera /> {sent > 0 ? t('book_more') : t('book_take')}</button>
+          </>
+        )}
+      </Page>
+    </>
+  );
+}
+
+/** Owner, in the evening: photograph the notebook page and see where it differs from the app. */
+function CheckPage() {
   const { t, lang } = useI18n();
-  const me = useMe();
   const nameOf = useTeamNames();
   const [params, setParams] = useSearchParams();
   const today = todayIST();
@@ -23,15 +65,14 @@ export default function NotebookPage() {
   const camera = useRef<HTMLInputElement>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [showMatches, setShowMatches] = useState(false);
-  const first = !me.is_owner && day <= addDays(today, -1);
   const go = (d: string) => { change.reset(); setParams(d === today ? {} : { day: d }, { replace: true }); };
 
   return (
     <>
-      <TopBar title={t('book_title')} back={me.is_owner ? '/salon' : '/my-day'} />
+      <TopBar title={t('book_title')} back="/salon" />
       <Page>
         <div className="row-between">
-          <button className="icon-btn" aria-label={t('prev_day')} disabled={first || change.isPending} style={{ visibility: first ? 'hidden' : 'visible' }} onClick={() => go(addDays(day, -1))}><ChevronLeft /></button>
+          <button className="icon-btn" aria-label={t('prev_day')} disabled={change.isPending} onClick={() => go(addDays(day, -1))}><ChevronLeft /></button>
           <div className="center">
             <div style={{ fontWeight: 700 }}>{day === today ? t('today') : formatWeekday(day, lang)}</div>
             <div className="muted small">{formatDate(day, lang)}</div>
@@ -70,7 +111,7 @@ export default function NotebookPage() {
                       <Group title={t(`book_${state}`)} sub={t(`book_${state}_sub`)}>
                         {list.map((i, n) => <Row key={i.bill ?? n} item={i} nameOf={nameOf} t={t} />)}
                       </Group>
-                      {state === 'only_book' && (me.is_owner || day === today) && (
+                      {state === 'only_book' && (
                         <Link to={day === today ? '/salon/new' : `/salon/new?date=${day}`} className="btn btn-secondary btn-block">{t('salon_new_bill')}</Link>
                       )}
                     </Fragment>
@@ -84,7 +125,7 @@ export default function NotebookPage() {
                   <Group title={t('book_photos')}>
                     {d.pages.map((p) => (
                       <Photo key={p.id} p={p} by={nameOf(p.taken_by)} busy={change.isPending}
-                        onRead={() => change.mutate({ read: p.id })} onRemove={me.is_owner ? () => setRemoving(p.id) : undefined} />
+                        onRead={() => change.mutate({ read: p.id })} onRemove={() => setRemoving(p.id)} />
                     ))}
                   </Group>
                 )}
@@ -133,7 +174,7 @@ function diffLine(d: Diff, nameOf: (id: string) => string, t: TFn): string {
   }
 }
 
-function Photo({ p, by, busy, onRead, onRemove }: { p: PageRow; by: string; busy: boolean; onRead: () => void; onRemove?: () => void }) {
+function Photo({ p, by, busy, onRead, onRemove }: { p: PageRow; by: string; busy: boolean; onRead: () => void; onRemove: () => void }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const [url, setUrl] = useState<string | null>(null);
@@ -151,7 +192,7 @@ function Photo({ p, by, busy, onRead, onRemove }: { p: PageRow; by: string; busy
       {!url && <button className="btn btn-secondary btn-sm" disabled={opening} onClick={open}>{t('book_see')}</button>}
       {p.can_retry && <button className="btn btn-secondary btn-sm btn-block" disabled={busy} onClick={onRead}><RefreshCw /> {t('book_retry')}</button>}
       {url && <img src={url} alt={t('book_photos')} style={{ width: '100%', borderRadius: 12 }} />}
-      {onRemove && url && <button className="btn btn-link" disabled={busy} onClick={onRemove}>{t('book_remove')}</button>}
+      {url && <button className="btn btn-link" disabled={busy} onClick={onRemove}>{t('book_remove')}</button>}
     </div>
   );
 }

@@ -7,7 +7,7 @@ const BY: Record<string, string[]> = {
 };
 export const TABLES = [
   'students', 'student_details', 'enrollments', 'enrollment_fees', 'installments', 'payments',
-  'attendance', 'module_progress', 'visits', 'visit_lines', 'appointments', 'appointment_advances', 'clients', 'client_followups', 'enquiries',
+  'attendance', 'module_progress', 'visits', 'visit_lines', 'visit_edits', 'appointments', 'appointment_advances', 'clients', 'client_followups', 'enquiries',
   'udhaar_collections', 'day_closings', 'offers', 'offer_items', 'client_offers', 'client_offer_items', 'client_offer_uses', 'client_offer_payments',
   'card_types', 'memberships', 'courses', 'course_modules', 'service_categories', 'services', 'time_slots', 'holidays', 'profiles',
   'settings', 'help_requests', 'audit_log',

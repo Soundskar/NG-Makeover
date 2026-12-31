@@ -34,11 +34,21 @@ export function useFrequentServices() {
 }
 
 /** Visits for one day. RLS decides: the owner gets everyone's, staff get their own. */
+/** One bill, to correct it. Never from memory: it may have been changed a moment ago. */
+export function useVisit(id: string | null) {
+  return useQuery({
+    queryKey: ['visit', id],
+    enabled: !!id,
+    gcTime: 0,
+    queryFn: async () => must(await supabase.from('visits').select('*, visit_lines(*)').eq('id', id!).single()) as VisitWithLines,
+  });
+}
+
 export function useVisits(day: string) {
   return useQuery({
     queryKey: ['visits', day],
     queryFn: async () =>
-      must(await supabase.from('visits').select('*, visit_lines(*)').eq('visit_date', day)
+      must(await supabase.from('visits').select('*, visit_lines(*), visit_edits(*)').eq('visit_date', day)
         .order('created_at', { ascending: false })) as VisitWithLines[],
   });
 }
@@ -97,7 +107,8 @@ export function useUdhaarForPhone(phone: string) {
 export function useMyWork(from: string, to: string) {
   return useQuery({
     queryKey: ['work', 'mine', from, to],
-    queryFn: async () => must(await supabase.rpc('my_work', { p_from: from, p_to: to })) as WorkLine[],
+    queryFn: async () => (must(await supabase.rpc('my_work', { p_from: from, p_to: to })) as WorkLine[])
+      .map((l) => ({ ...l, price: l.price ?? 0, list_price: l.list_price ?? 0, discount: l.discount ?? 0 })),
   });
 }
 

@@ -254,16 +254,24 @@ export interface UdhaarStatus {
 export interface WorkLine {
   day: string;
   service_name: string;
+  // Amounts are 0 for employees: the server sends them only to the owner.
   list_price: number;
   price: number;
   discount: number;
+  /** It is on a bill this person made. */
+  by_me?: boolean;
   logged_at: string;
   /** Everyone who did it; more than one means it was shared. */
   staff_ids: string[];
 }
 
+/** One correction of a bill, with the whole bill in words before and after. */
+export interface VisitEdit { id: string; edited_by: string | null; edited_at: string; before: string; after: string }
+
 export interface VisitWithLines extends Visit {
   visit_lines: VisitLine[];
+  /** Only the owner gets these. */
+  visit_edits?: VisitEdit[];
 }
 
 export interface DayClosing {
@@ -315,10 +323,15 @@ export interface Client {
 
 /** What staff see about a client at the counter (no money). */
 export interface ClientCard extends Client {
-  visits: number;
-  last_visit: string | null;
-  last_services: string | null;
-  next_booking: { id: string; day: string; time: string; services: string | null } | null;
+  /** She is in the client list. */
+  known: boolean;
+  /** Nothing billed to this number yet. */
+  first_bill: boolean;
+  // Past visits and bookings: only the owner gets these.
+  visits?: number;
+  last_visit?: string | null;
+  last_services?: string | null;
+  next_booking?: { id: string; day: string; time: string; services: string | null } | null;
 }
 
 export interface ClientRow {

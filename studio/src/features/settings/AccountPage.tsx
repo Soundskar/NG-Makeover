@@ -1,5 +1,6 @@
 import { LogOut } from 'lucide-react';
 import { useAuth, useMe } from '../../auth/auth';
+import { InstallButton } from '../../components/InstallButton';
 import { useChooseLanguage } from '../../components/LanguageButton';
 import { Choices, Initials, Page, TopBar } from '../../components/ui';
 import { useI18n } from '../../i18n/i18n';
@@ -31,6 +32,7 @@ export default function AccountPage() {
             options={[{ value: 'en', label: 'English' }, { value: 'hi', label: 'हिंदी' }]} />
         </section>
 
+        <InstallButton />
         <button className="btn btn-secondary btn-block" onClick={signOut}><LogOut /> {t('logout')}</button>
         <p className="muted small center">NG Studio · v{import.meta.env.VITE_APP_VERSION}</p>
       </Page>

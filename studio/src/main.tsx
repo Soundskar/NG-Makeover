@@ -8,6 +8,7 @@ import { ErrorBoundary, reloadForNewVersion } from './components/ErrorBoundary';
 import { ToastProvider } from './components/ui';
 import { I18nProvider } from './i18n/i18n';
 import { reportProblem } from './lib/problems';
+import { listenForInstall } from './lib/install';
 import { keepUpToDate } from './lib/update';
 // Inter Tight (greetings, titles, amounts, buttons: crisp, like Uber's type) and
 // Mukta (everything else, and all Hindi, including Hindi titles).
@@ -31,6 +32,7 @@ window.addEventListener('vite:preloadError', (e) => {
   if (reloadForNewVersion()) e.preventDefault();
 });
 
+listenForInstall();
 keepUpToDate();
 
 createRoot(document.getElementById('root')!).render(

@@ -3,7 +3,7 @@
 // reads: it never adds or changes a bill.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { compare, visibleTo, withoutRepeats, type Bill, type Entry, type Paid } from './compare.ts';
+import { compare, withoutRepeats, type Bill, type Entry, type Paid } from './compare.ts';
 
 // "latest" follows Google's current Flash model; the second is used if that name goes away.
 const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash'];
@@ -19,6 +19,7 @@ const cors = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 class Refusal extends Error {}
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 const istDay = (daysAgo = 0) => new Date(Date.now() + 5.5 * 3_600_000 - daysAgo * 86_400_000).toISOString().slice(0, 10);
 const isDay = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
@@ -74,14 +75,16 @@ Deno.serve(async (req) => {
     if (!who?.active || !(who.is_owner || who.is_staff)) return json({ error: 'Not allowed.' }, 403);
 
     const body = await req.json();
+    // Employees only send photos; what is in them, and how it compares, is for the owner.
+    if (!who.is_owner && !['day', 'add'].includes(body.action)) return json({ error: 'Not allowed.' }, 403);
     const page = async () => {
       const p = ok(await admin.from('notebook_pages').select('*').eq('id', String(body.page)).maybeSingle());
-      if (!p || (!who.is_owner && p.taken_by !== me)) throw new Refusal('That page was not found.');
+      if (!p) throw new Refusal('That page was not found.');
       return p as { id: string; day: string; photo_path: string; status: string; tries: number };
     };
     const allowed = (day: unknown): string => {
       if (!isDay(day) || day > istDay()) throw new Refusal('Choose a day up to today.');
-      if (!who.is_owner && day < istDay(1)) throw new Refusal('You can check only today and yesterday.');
+      if (!who.is_owner && day < istDay(1)) throw new Refusal('You can only send the page of today or yesterday.');
       return day;
     };
 
@@ -127,17 +130,19 @@ Deno.serve(async (req) => {
     };
 
     const result = async (day: string) => {
+      if (!who.is_owner) {
+        const mine = ok<unknown[]>(await admin.from('notebook_pages').select('id').eq('day', day).eq('taken_by', me).is('removed_at', null));
+        return json({ sent: mine.length });
+      }
       const all = ok(await admin.from('notebook_pages').select('id, day, status, tries, page_day, entries, taken_by, taken_at').eq('day', day).is('removed_at', null).order('taken_at')) as
         { id: string; status: string; tries: number; page_day: string | null; entries: Omit<Entry, 'page'>[]; taken_by: string; taken_at: string }[];
       const done = all.filter((p) => p.status === 'read');
       const { rows, repeats } = withoutRepeats(done.map((p) => ({ id: p.id, rows: p.entries.map((e) => ({ ...e, page: p.id })) })));
-      let items = done.length
+      const items = done.length
         ? compare(rows, ok<Bill[]>(await admin.rpc('notebook_bills', { p_day: day })))
         : [];
-      const mine = all.filter((p) => p.taken_by === me);
-      if (!who.is_owner) items = visibleTo(items, me, mine.map((p) => p.id));
       return json({
-        pages: (who.is_owner ? all : mine).map((p) => ({ id: p.id, status: p.status, rows: p.entries.length, repeat: repeats.includes(p.id), page_day: p.page_day, taken_by: p.taken_by, taken_at: p.taken_at, can_retry: p.status === 'waiting' && p.tries < MAX_TRIES })),
+        pages: all.map((p) => ({ id: p.id, status: p.status, rows: p.entries.length, repeat: repeats.includes(p.id), page_day: p.page_day, taken_by: p.taken_by, taken_at: p.taken_at, can_retry: p.status === 'waiting' && p.tries < MAX_TRIES })),
         checked: done.length > 0, items,
       });
     };
@@ -155,7 +160,10 @@ Deno.serve(async (req) => {
         const path = `${day}/${crypto.randomUUID()}.jpg`;
         ok(await admin.storage.from(BUCKET).upload(path, Uint8Array.from(atob(photo), (c) => c.charCodeAt(0)), { contentType: 'image/jpeg' }));
         const made = ok<{ id: string }>(await admin.from('notebook_pages').insert({ day, photo_path: path, taken_by: me }).select('id').single());
-        await read(made.id, day, photo, 0);
+        const reading = read(made.id, day, photo, 0);
+        // An employee has nothing to wait for: the page is read after the answer has gone.
+        if (who.is_owner) await reading;
+        else EdgeRuntime.waitUntil(reading.catch((e) => console.error('A sent page was not read', e)));
         return await result(day);
       }
 

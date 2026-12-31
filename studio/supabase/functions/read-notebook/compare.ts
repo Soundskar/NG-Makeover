@@ -203,7 +203,3 @@ export function withoutRepeats(pages: { id: string; rows: Entry[] }[]): { rows: 
   }
   return { rows: kept.flatMap((p) => p.rows), repeats };
 }
-
-/** Staff see only their own work and the rows of pages they photographed. */
-export const visibleTo = (items: Item[], me: string, myPages: string[]) =>
-  items.filter((i) => i.staff.includes(me) || i.by === me || i.pages.some((p) => myPages.includes(p)));

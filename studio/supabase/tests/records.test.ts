@@ -33,7 +33,7 @@ beforeAll(async () => {
 describe('a new client, or one from before the app', () => {
   it('keeps the answers an employee takes on the bill', async () => {
     await bill(P, '9811100001', { client_name: 'Neha', came_before: false, heard_from: 'instagram' });
-    expect(await card(P, '9811100001')).toMatchObject({ came_before: false, heard_from: 'instagram', visits: 1 });
+    expect(await card(P, '9811100001')).toMatchObject({ came_before: false, heard_from: 'instagram', first_bill: false });
     // A later bill without answers changes nothing.
     await bill(P, '9811100001');
     expect(await card(O, '9811100001')).toMatchObject({ came_before: false, heard_from: 'instagram', visits: 2 });
@@ -43,7 +43,7 @@ describe('a new client, or one from before the app', () => {
     await bill(P, '9811100002');
     expect(await card(P, '9811100002')).toMatchObject({ came_before: null, heard_from: null });
     await expect(bill(P, '9811100003', { heard_from: 'tv' })).rejects.toThrow(/heard_from/);
-    expect((await card(P, '9811100003')).visits).toBe(0);
+    expect(await card(P, '9811100003')).toMatchObject({ first_bill: true, known: false });
   });
   it('does not count an old regular as new', async () => {
     const before = (await report()).s;

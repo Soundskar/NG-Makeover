@@ -15,10 +15,11 @@ export interface OfferClient {
   /** Only the owner gets the whole number. */
   phone: string | null;
   phone_end: string;
+  // What she agreed, paid and owes reaches only the owner. Employees get just the payments they noted today.
   price: number | null;
   pay: OfferPay;
   details: string | null;
-  paid: number;
+  paid: number | null;
   /** Null when the offer has no fixed price. */
   due: number | null;
   payments: { id: string; amount: number; paid_on: string }[];

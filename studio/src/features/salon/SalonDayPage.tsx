@@ -136,7 +136,7 @@ export default function SalonDayPage() {
                   <h2 className="section-title">{t('salon_entries_title')}</h2>
                   {all.length === 0
                     ? <Empty title={t('salon_empty')} />
-                    : <div className="stack stagger">{all.map((v) => <VisitCard key={v.id} v={v} showCreator canCancel />)}</div>}
+                    : <div className="stack stagger">{all.map((v) => <VisitCard key={v.id} v={v} showCreator money />)}</div>}
                 </section>
 
                 {s.count > 0 && (

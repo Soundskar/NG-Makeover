@@ -63,6 +63,7 @@ export default function OffersPage() {
                       <div className="row-between" style={{ alignItems: 'flex-start' }}>
                         <div className="grow">
                           <h2 className="card-title">{o.name}</h2>
+                          <div className="muted small num">{t('offer_clients_n', { n: o.clients.filter((c) => c.state !== 'cancelled').length })}</div>
                           <div className="muted small num">
                             {[o.price == null ? null : formatINR(o.price), o.price ? t(`offer_pay_${o.pay}`) : null, !o.live ? t('offer_not_joining') : o.ends_on ? t('offer_till', { date: formatDate(o.ends_on, lang) }) : null].filter(Boolean).join(' · ')}
                           </div>
@@ -311,11 +312,11 @@ function ClientSheet({ offer, client, onClose }: { offer: Offer; client: OfferCl
         {(canPay || client.payments.length > 0) && (
           <div className="stack" style={{ gap: 8 }}>
             <div className="row-between"><strong>{t('offer_payments')}</strong>
-              <span className="num">{client.price ? t('offer_paid_of', { paid: formatINR(client.paid), price: formatINR(client.price) }) : formatINR(client.paid)}</span></div>
+              {me.is_owner && <span className="num">{client.price ? t('offer_paid_of', { paid: formatINR(client.paid ?? 0), price: formatINR(client.price) }) : formatINR(client.paid ?? 0)}</span>}</div>
             {client.payments.map((p) => (
               <div key={p.id} className="row muted small num">
                 <span className="grow">{formatDate(p.paid_on, lang)} · {formatINR(p.amount)}</span>
-                {client.state !== 'cancelled' && (me.is_owner || p.paid_on === todayIST()) && (
+                {client.state !== 'cancelled' && (
                   <button className="icon-btn icon-btn-sm" disabled={busy} aria-label={`${t('undo')}: ${formatINR(p.amount)}, ${formatDate(p.paid_on, lang)}`} onClick={() => unpay.mutate(p.id)}><Undo2 /></button>
                 )}
               </div>

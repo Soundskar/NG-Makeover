@@ -14,6 +14,18 @@ export interface NotebookDay { pages: NotebookPage[]; checked: boolean; items: I
 export const notebookDay = (day: string) => callFunction<NotebookDay>('read-notebook', { action: 'day', day });
 export const notebookPhoto = async (page: string) => (await callFunction<{ url: string }>('read-notebook', { action: 'photo', page })).url;
 
+/** Employees: how many photos of today's page this person has sent. The check itself is the owner's. */
+export const useSentPages = (day: string) => useQuery({
+  queryKey: ['notebook-sent', day], queryFn: () => callFunction<{ sent: number }>('read-notebook', { action: 'day', day }),
+});
+export function useSendPage(day: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (file: File) => callFunction<{ sent: number }>('read-notebook', { action: 'add', day, photo: await smallJpeg(file) }),
+    onSuccess: (d) => qc.setQueryData(['notebook-sent', day], d),
+  });
+}
+
 /** Bills may have been fixed since, so it is compared afresh each time the page opens. */
 export const useNotebook = (day: string) => useQuery({ queryKey: ['notebook', day], queryFn: () => notebookDay(day), staleTime: 0 });
 

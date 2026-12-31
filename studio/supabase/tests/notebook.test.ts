@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { compare, sameName, visibleTo, type Bill, type Entry } from '../functions/read-notebook/compare';
+import { compare, sameName, type Bill, type Entry } from '../functions/read-notebook/compare';
 
 const e = (client: string | null, service: string | null, amount: number | null, staff: string[] = [], more: Partial<Entry> = {}): Entry =>
   ({ page: 'p1', client, services: service ? [{ service, written: service }] : [{ service: null, written: 'something' }], staff, amount, paid: null, unsure: false, ...more });
@@ -43,11 +43,6 @@ describe('comparing a page with the bills', () => {
     expect(sameName('', 'Neha')).toBeNull();
     expect(sameName('Neha', 'Kavita')).toBe(false);
   });
-  it('shows staff only their own', () => {
-    const r = compare([e('Kavita', 'facial', 900, ['rina'])], [b('1', 'Neha', [['wax', 350, 'pooja']]), b('2', 'Asha', [['spa', 99, 'rina']])]);
-    expect(visibleTo(r, 'pooja', []).map((i) => i.client)).toEqual(['Neha']);
-    expect(visibleTo(r, 'x', ['p1']).map((i) => i.client)).toEqual(['Kavita']);
-  });
 });
 
 // The real function, with Supabase and Gemini played by hand.
@@ -78,6 +73,7 @@ vi.mock('npm:@supabase/supabase-js@2', () => {
 });
 let handler: (r: Request) => Promise<Response>;
 let gemini: () => Response;
+const later: Promise<unknown>[] = [];
 const asked: { url: string; init: RequestInit }[] = [];
 const said = (x: unknown) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof x === 'string' ? x : JSON.stringify(x) }] } }] }));
 const today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -96,6 +92,8 @@ describe('the read-notebook function', () => {
   beforeEach(async () => {
     vi.stubGlobal('Deno', { serve: (h: typeof handler) => { handler = h; }, env: { get: (k: string) => k } });
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => { asked.push({ url, init }); return gemini(); });
+    vi.stubGlobal('EdgeRuntime', { waitUntil: (p: Promise<unknown>) => { later.push(p); } });
+    later.length = 0;
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.resetModules();
     await import(/* @vite-ignore */ '../functions/read-notebook/index.ts' as string);
@@ -113,26 +111,29 @@ describe('the read-notebook function', () => {
   it('keeps the photo when Gemini is busy or talks nonsense, and reads it later', async () => {
     for (const bad of [() => new Response('busy', { status: 429 }), () => said('sorry')]) {
       gemini = bad;
-      const r = await call('pooja', { action: 'add', day: today(), photo });
+      const r = await call('mom', { action: 'add', day: today(), photo });
       expect(r.body).toMatchObject({ checked: false, items: [] });
       expect(r.body.pages.at(-1)).toMatchObject({ status: 'waiting', can_retry: true });
     }
     gemini = () => said(good);
-    expect((await call('pooja', { action: 'read', page: 'p1' })).body.pages[0].status).toBe('read');
-    expect((await call('pooja', { action: 'read', page: 'p1' })).status).toBe(400);
+    expect((await call('mom', { action: 'read', page: 'p1' })).body.pages[0].status).toBe('read');
+    expect((await call('mom', { action: 'read', page: 'p1' })).status).toBe(400);
   });
   it('tries the second model only when the first name is gone', async () => {
     gemini = () => (asked.length === 1 ? new Response('', { status: 404 }) : said(good));
     expect((await call('mom', { action: 'add', day: today(), photo })).body.checked).toBe(true);
     expect(asked).toHaveLength(2);
   });
-  it('keeps staff to their own work, recent days and their own photos', async () => {
+  it('lets staff send a photo and tells them nothing but that it was sent', async () => {
     await call('mom', { action: 'add', day: today(), photo });
-    const r = await call('pooja', { action: 'day', day: today() });
-    expect(r.body.items.map((i: any) => i.client)).toEqual(['Neha']);
-    expect(r.body.pages).toEqual([]);
+    expect((await call('pooja', { action: 'add', day: today(), photo })).body).toEqual({ sent: 1 });
+    expect((await call('pooja', { action: 'day', day: today() })).body).toEqual({ sent: 1 });
+    // It is still read, for the owner.
+    await Promise.all(later);
+    expect(db.pages[1].status).toBe('read');
+    expect((await call('mom', { action: 'day', day: today() })).body.pages).toHaveLength(2);
     expect((await call('pooja', { action: 'day', day: '2026-01-01' })).status).toBe(400);
-    expect((await call('pooja', { action: 'photo', page: 'p1' })).status).toBe(400);
+    for (const action of ['photo', 'read']) expect((await call('pooja', { action, page: 'p2' })).status).toBe(403);
     expect((await call('pooja', { action: 'remove', page: 'p1' })).status).toBe(403);
   });
   it('refuses everyone else, and files that are not photos', async () => {

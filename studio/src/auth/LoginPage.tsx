@@ -4,6 +4,7 @@ import { ErrorBox, Field } from '../components/ui';
 import { useI18n } from '../i18n/i18n';
 import { useAuth } from './auth';
 import { BrandMark } from '../components/BrandMark';
+import { InstallButton } from '../components/InstallButton';
 
 function LanguageSwitch() {
   const { lang, setLang } = useI18n();
@@ -82,6 +83,7 @@ export function LoginPage() {
           </button>
         </form>
         <p className="center muted small">{t('login_help')}</p>
+        <InstallButton />
       </main>
     </div>
   );
