@@ -909,6 +909,7 @@ describe('the business sheet', () => {
     const her = lines.find((l) => l[1] === '98111 66601')!;
     expect(her[head!.indexOf('Birthday')]).toBe('29 Feb');
     expect(her[head!.indexOf('Membership card')]).toBe('Gold');
+    expect(head!.slice(-4)).toEqual(['Average bill', 'Days since last visit', 'Old or new', 'Heard from']);
     const days = (await tab('birthdays')).slice(1).map((l) => Number(l[1]));
     expect(days).toEqual([...days].sort((a, b) => a - b));
     expect(days.every((d) => d >= 0 && d <= 366)).toBe(true);
@@ -943,6 +944,13 @@ describe('work done and daily turnover', () => {
       expect(r).toHaveLength(head!.length);
       expect(c(r, 'Total received')).toBe(c(r, 'Salon sales') - c(r, 'Udhaar given') - c(r, 'Advance used') + c(r, 'Udhaar collected') + c(r, 'Booking advances') + c(r, 'Academy fees'));
       expect(r.slice(head!.indexOf('Work done together')).reduce<number>((s, x) => s + Number(x), 0)).toBe(c(r, 'Salon sales'));
+    }
+    // The day's cash count, for each day that was closed.
+    const at = head!.indexOf('Cash counted');
+    expect(head!.slice(at, at + 3)).toEqual(['Cash counted', 'Cash difference', 'UPI checked']);
+    for (const k of await su<{ day: string; n: number; d: number }>(`select day::text, counted_cash n, counted_cash - expected_cash d from day_closings`)) {
+      const r = rows.find((x) => x[0] === k.day);
+      if (r) expect([r[at], r[at + 1]]).toEqual([k.n, k.d]);
     }
     expect(rows.reduce((s, r) => s + c(r, 'Academy fees'), 0)).toBe(await n(`select coalesce(sum(amount), 0) n from payments where not voided`));
   });
